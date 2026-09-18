@@ -1,0 +1,32 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Duracell Dura-i",
+        "description": "Enter the values captured from the monitoring.duracellenergy.com API calls (see your browser dev tools network tab while logged into the portal).",
+        "data": {
+          "authorization": "Authorization header value",
+          "sign": "Sign",
+          "goods_id": "GoodsID",
+          "member_id": "MemberAutoID",
+          "scan_interval": "Scan interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the Duracell API with the supplied values."
+    },
+    "abort": {
+      "already_configured": "This inverter is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Scan interval (seconds)"
+        }
+      }
+    }
+  }
+}
