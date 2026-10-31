@@ -33,4 +33,3 @@ Open your HomeAssistant in a new tab and go to Settings->Devices and services->I
 * Sign - select the 'Payload' tab and copy the long string of characters from the 'sign' field.
 * GoodsID - much shorter string of characters above Sign.
 * MemberAutoID - another number above Sign.
-* Scan interval (seconds) - this controls how often the driver looks for updated data for the sensors. Just leave it at 60 seconds because the website only updates its data every 5-minutes so you won't get any faster updates by scanning more often.
