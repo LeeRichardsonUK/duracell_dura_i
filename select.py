@@ -28,7 +28,7 @@ def _build_descriptions() -> tuple[DuracellSelectEntityDescription, ...]:
     return tuple(
         DuracellSelectEntityDescription(
             key=f"slot{slot.index}_frequency",
-            name=f"Duracell Schedule {slot.index} Frequency",
+            name=f"Schedule {slot.index} Frequency",
             register=slot.freq_register,
             options=list(FREQUENCY_OPTIONS.values()),
         )
@@ -53,6 +53,7 @@ class DuracellSelect(CoordinatorEntity[DuracellShadowCoordinator], SelectEntity)
     """A single writable frequency register."""
 
     entity_description: DuracellSelectEntityDescription
+    _attr_has_entity_name = True
 
     def __init__(
         self,
@@ -71,13 +72,9 @@ class DuracellSelect(CoordinatorEntity[DuracellShadowCoordinator], SelectEntity)
 
     @property
     def current_option(self) -> str | None:
-        if not self.coordinator.data:
-            return None
-        raw = self.coordinator.data.get(self.entity_description.register)
+        raw = self.coordinator.get_value(self.entity_description.register)
         return FREQUENCY_OPTIONS.get(raw)
 
     async def async_select_option(self, option: str) -> None:
         raw = FREQUENCY_OPTIONS_REVERSE[option]
-        await self.coordinator.async_write_registers(
-            {self.entity_description.register: raw}
-        )
+        self.coordinator.async_queue_write({self.entity_description.register: raw})

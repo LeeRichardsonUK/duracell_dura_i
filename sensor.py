@@ -64,7 +64,7 @@ class DuracellSensorEntityDescription(SensorEntityDescription):
 SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     DuracellSensorEntityDescription(
         key="solar_power",
-        name="Duracell Solar Power",
+        name="Solar Power",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -72,7 +72,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="battery_output_power",
-        name="Duracell Battery Output",
+        name="Battery Output",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -80,7 +80,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="battery_charge_power",
-        name="Duracell Battery Charge Power",
+        name="Battery Charge Power",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -88,7 +88,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="battery_discharge_power",
-        name="Duracell Battery Discharge Power",
+        name="Battery Discharge Power",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -96,7 +96,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="battery_charge",
-        name="Duracell Battery Charge",
+        name="Battery Charge",
         native_unit_of_measurement=PERCENTAGE,
         device_class=SensorDeviceClass.BATTERY,
         state_class=SensorStateClass.MEASUREMENT,
@@ -104,7 +104,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="grid_power",
-        name="Duracell Grid Power",
+        name="Grid Power",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -112,7 +112,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="load_power",
-        name="Duracell Load Power",
+        name="Load Power",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -120,7 +120,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="panel_voltage",
-        name="Duracell Panel Voltage",
+        name="Panel Voltage",
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -128,7 +128,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="load_voltage",
-        name="Duracell Load Voltage",
+        name="Load Voltage",
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -136,7 +136,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="battery_health",
-        name="Duracell Battery Health",
+        name="Battery Health",
         native_unit_of_measurement=PERCENTAGE,
         device_class=SensorDeviceClass.BATTERY,
         state_class=SensorStateClass.MEASUREMENT,
@@ -144,7 +144,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="bms_temperature",
-        name="Duracell BMS Temperature",
+        name="BMS Temperature",
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -152,7 +152,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="inverter_temperature",
-        name="Duracell Inverter Temperature",
+        name="Inverter Temperature",
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -160,7 +160,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="total_battery_charge",
-        name="Duracell Total Battery Charge",
+        name="Total Battery Charge",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -168,7 +168,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="total_battery_discharge",
-        name="Duracell Total Battery Discharge",
+        name="Total Battery Discharge",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -176,7 +176,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="total_solar_energy",
-        name="Duracell Solar Energy Total",
+        name="Solar Energy Total",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -184,7 +184,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="total_load_energy",
-        name="Duracell Load Energy Total",
+        name="Load Energy Total",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -192,7 +192,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="total_import_energy",
-        name="Duracell Import Energy Total",
+        name="Import Energy Total",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -200,7 +200,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="total_export_energy",
-        name="Duracell Export Energy Total",
+        name="Export Energy Total",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -208,7 +208,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="today_solar_energy",
-        name="Duracell Solar Energy Today",
+        name="Solar Energy Today",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -216,7 +216,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="today_load_energy",
-        name="Duracell Load Energy Today",
+        name="Load Energy Today",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -224,7 +224,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="today_import_energy",
-        name="Duracell Import Energy Today",
+        name="Import Energy Today",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -232,7 +232,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="today_export_energy",
-        name="Duracell Export Energy Today",
+        name="Export Energy Today",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL,
@@ -240,7 +240,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
     ),
     DuracellSensorEntityDescription(
         key="wifi_strength",
-        name="Duracell WiFi Strength",
+        name="WiFi Strength",
         native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS,
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
         state_class=SensorStateClass.MEASUREMENT,
@@ -263,7 +263,7 @@ class DuracellSensor(CoordinatorEntity[DuracellEnergyCoordinator], SensorEntity)
     """Representation of a single Duracell Energy value."""
 
     entity_description: DuracellSensorEntityDescription
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
 
     def __init__(
         self,

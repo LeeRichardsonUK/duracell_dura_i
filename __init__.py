@@ -5,28 +5,31 @@ import logging
 from datetime import timedelta
 from typing import Any
 
-import asyncio
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .api import DuracellApiClient, DuracellApiError, configure_api_logging
 from .const import (
-    API_URL,
+    CONF_API_LOG_MODE,
     CONF_AUTHORIZATION,
     CONF_GOODS_ID,
     CONF_MEMBER_ID,
-    CONF_SCAN_INTERVAL,
     CONF_SIGN,
-    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    LOG_OFF,
+    TELEMETRY_SCAN_INTERVAL,
 )
+from .services import async_register_services
 from .shadow import DuracellShadowCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -39,68 +42,88 @@ PLATFORMS: list[Platform] = [
 
 
 class DuracellEnergyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Fetches telemetry from InverterDetailInfoNewone once per scan interval."""
+    """Fetches live telemetry once per scan interval (fixed at 60 seconds)."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        self.entry = entry
-        scan_interval = entry.options.get(
-            CONF_SCAN_INTERVAL,
-            entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-        )
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, client: DuracellApiClient
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(seconds=scan_interval),
+            update_interval=timedelta(seconds=TELEMETRY_SCAN_INTERVAL),
         )
-        self.session = async_get_clientsession(hass)
+        self.client = client
 
     async def _async_update_data(self) -> dict[str, Any]:
-        headers = {
-            "authorization": self.entry.data[CONF_AUTHORIZATION],
-            "content-type": "application/json",
-            "cookie": "timezone=Europe%2FLondon",
-        }
-        payload = {
-            "sign": self.entry.data[CONF_SIGN],
-            "GoodsID": self.entry.data[CONF_GOODS_ID],
-            "MemberAutoID": self.entry.data[CONF_MEMBER_ID],
-        }
-
         try:
-            async with asyncio.timeout(20):
-                resp = await self.session.post(API_URL, headers=headers, json=payload)
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"Error communicating with Duracell API: {err}") from err
+            return await self.client.async_get_telemetry()
+        except DuracellApiError as err:
+            raise UpdateFailed(str(err)) from err
 
-        if not isinstance(data, dict):
-            raise UpdateFailed("Unexpected response format from Duracell API")
 
-        return data
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's services (once, not per config entry)."""
+    async_register_services(hass)
+    return True
+
+
+def _async_migrate_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Drop the doubled 'duracell' from entity IDs created by earlier versions.
+
+    Earlier versions produced e.g. sensor.duracell_dura_i_duracell_battery_charge.
+    Entity IDs are stored in the entity registry and never change by themselves,
+    so rename them once to sensor.duracell_dura_i_battery_charge.
+    """
+    registry = er.async_get(hass)
+    doubled = f"{DOMAIN}_duracell_"
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        platform, _, object_id = entity.entity_id.partition(".")
+        if not object_id.startswith(doubled):
+            continue
+        new_id = f"{platform}.{DOMAIN}_{object_id[len(doubled):]}"
+        if registry.async_get(new_id) is not None or hass.states.get(new_id) is not None:
+            _LOGGER.warning("Not renaming %s: %s already exists", entity.entity_id, new_id)
+            continue
+        try:
+            registry.async_update_entity(entity.entity_id, new_entity_id=new_id)
+        except ValueError as err:
+            _LOGGER.warning("Could not rename %s to %s: %s", entity.entity_id, new_id, err)
+        else:
+            _LOGGER.info("Renamed entity %s -> %s", entity.entity_id, new_id)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Duracell Dura-i from a config entry."""
-    data_coordinator = DuracellEnergyCoordinator(hass, entry)
-    shadow_coordinator = DuracellShadowCoordinator(hass, entry)
 
+    def log_mode() -> str:
+        return entry.options.get(CONF_API_LOG_MODE, LOG_OFF)
+
+    configure_api_logging(log_mode())
+    client = DuracellApiClient(
+        hass,
+        authorization=entry.data[CONF_AUTHORIZATION],
+        sign=entry.data[CONF_SIGN],
+        goods_id=entry.data[CONF_GOODS_ID],
+        member_id=entry.data[CONF_MEMBER_ID],
+        log_mode=log_mode,
+    )
+    data_coordinator = DuracellEnergyCoordinator(hass, entry, client)
+    shadow_coordinator = DuracellShadowCoordinator(hass, entry, client)
+
+    # Raises ConfigEntryNotReady (and retries) if telemetry can't be fetched.
     await data_coordinator.async_config_entry_first_refresh()
-    if not data_coordinator.last_update_success:
-        raise ConfigEntryNotReady("Telemetry endpoint did not respond")
 
-    # The device-shadow (settings/schedule) endpoints were reverse-engineered
-    # from captured request bodies without a confirmed base URL, so treat
-    # failures here as non-fatal: the read-only sensors should keep working,
-    # and the write-back entities will just report unavailable until the
-    # correct URL is confirmed and this is retried.
+    # The settings endpoints are less certain than telemetry, so a failure here
+    # must not take the read-only sensors down with it: the writable entities
+    # simply report unavailable until it recovers.
     await shadow_coordinator.async_refresh()
     if not shadow_coordinator.last_update_success:
         _LOGGER.warning(
-            "Duracell device-shadow endpoint is not reachable yet, so "
-            "write-back entities (number/time/select/switch) will show as "
-            "unavailable. Read-only sensors are unaffected. Last error: %s",
+            "Duracell device-shadow endpoint is not reachable, so the writable "
+            "entities (number/time/select/switch) will be unavailable. Read-only "
+            "sensors are unaffected. Last error: %s",
             shadow_coordinator.last_exception,
         )
 
@@ -109,13 +132,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "shadow": shadow_coordinator,
     }
 
+    _async_migrate_entity_ids(hass, entry)
+
+    entry.async_on_unload(shadow_coordinator.async_cancel_buffer)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when options (e.g. scan interval) change."""
+    """Reload the entry when options (e.g. API call logging) change."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -124,4 +150,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id)
+        configure_api_logging(LOG_OFF)
     return unload_ok

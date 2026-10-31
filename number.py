@@ -16,14 +16,8 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, SCHEDULE_SLOTS
+from .const import DOMAIN, POWER_MAX, POWER_STEP, SCHEDULE_SLOTS
 from .shadow import DuracellShadowCoordinator
-
-# Guessed limits — the sample data tops out at 6000, but the true device max
-# wasn't captured. Adjust native_max_value below if the inverter rejects a
-# value or if you know its real ceiling.
-POWER_MAX = 10000
-POWER_STEP = 50
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -39,7 +33,7 @@ def _build_descriptions() -> tuple[DuracellNumberEntityDescription, ...]:
         descriptions.append(
             DuracellNumberEntityDescription(
                 key=f"slot{slot.index}_charge_power",
-                name=f"Duracell Schedule {slot.index} Charge Power",
+                name=f"Schedule {slot.index} Charge Power",
                 register=slot.charge_power_register,
                 native_unit_of_measurement=UnitOfPower.WATT,
                 device_class=NumberDeviceClass.POWER,
@@ -52,7 +46,7 @@ def _build_descriptions() -> tuple[DuracellNumberEntityDescription, ...]:
         descriptions.append(
             DuracellNumberEntityDescription(
                 key=f"slot{slot.index}_charge_end_soc",
-                name=f"Duracell Schedule {slot.index} Charge End SOC",
+                name=f"Schedule {slot.index} Charge End SOC",
                 register=slot.charge_end_soc_register,
                 native_unit_of_measurement=PERCENTAGE,
                 native_min_value=0,
@@ -64,7 +58,7 @@ def _build_descriptions() -> tuple[DuracellNumberEntityDescription, ...]:
         descriptions.append(
             DuracellNumberEntityDescription(
                 key=f"slot{slot.index}_discharge_power",
-                name=f"Duracell Schedule {slot.index} Discharge Power",
+                name=f"Schedule {slot.index} Discharge Power",
                 register=slot.discharge_power_register,
                 native_unit_of_measurement=UnitOfPower.WATT,
                 device_class=NumberDeviceClass.POWER,
@@ -77,7 +71,7 @@ def _build_descriptions() -> tuple[DuracellNumberEntityDescription, ...]:
         descriptions.append(
             DuracellNumberEntityDescription(
                 key=f"slot{slot.index}_discharge_end_soc",
-                name=f"Duracell Schedule {slot.index} Discharge End SOC",
+                name=f"Schedule {slot.index} Discharge End SOC",
                 register=slot.discharge_end_soc_register,
                 native_unit_of_measurement=PERCENTAGE,
                 native_min_value=0,
@@ -106,6 +100,7 @@ class DuracellNumber(CoordinatorEntity[DuracellShadowCoordinator], NumberEntity)
     """A single writable numeric register."""
 
     entity_description: DuracellNumberEntityDescription
+    _attr_has_entity_name = True
 
     def __init__(
         self,
@@ -124,15 +119,15 @@ class DuracellNumber(CoordinatorEntity[DuracellShadowCoordinator], NumberEntity)
 
     @property
     def native_value(self) -> float | None:
-        if not self.coordinator.data:
-            return None
-        raw = self.coordinator.data.get(self.entity_description.register)
+        raw = self.coordinator.get_value(self.entity_description.register)
         try:
             return float(raw)
         except (TypeError, ValueError):
             return None
 
     async def async_set_native_value(self, value: float) -> None:
-        await self.coordinator.async_write_registers(
+        # Buffered: returns at once and is sent with any other changes that
+        # arrive within a couple of seconds.
+        self.coordinator.async_queue_write(
             {self.entity_description.register: str(int(value))}
         )

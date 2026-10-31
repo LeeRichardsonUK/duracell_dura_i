@@ -1,156 +1,236 @@
-"""Coordinator and write helper for the Duracell 'device shadow' (settings) API.
+"""Coordinator for the Duracell 'device shadow' (settings) with buffered writes.
 
 Reverse-engineered flow (from captured requests):
-1. GetDeviceShadow          -> list[{register: value}], flattened here into one dict.
-2. User changes a field, presses Upload -> only the *changed* registers are sent.
-3. SetDeviceShadow          -> {"status": true} just acknowledges receipt.
-4. GetDeviceShadowStatus    -> polled with the SAME body as step 3, repeatedly,
-                               until {"status": true}, meaning the inverter has
-                               applied the change.
-5. GetDeviceShadow again    -> refetch full state to repopulate entities.
+1. getDeviceShadow          -> list[{register: value}], flattened into one dict.
+2. User changes field(s), presses Upload -> only the *changed* registers are sent.
+3. setDeviceShadow          -> {"status": true} just acknowledges receipt.
+4. getDeviceShadowStatus    -> polled with the SAME body as step 3 until
+                               {"status": true}, meaning the inverter applied it.
+5. getDeviceShadow again    -> refetch everything to repopulate the page.
+
+Write buffering
+---------------
+Callers such as Predbat change entities one at a time. Doing steps 2-5 for each
+one would be slow, and because the old setters only returned once the inverter
+had applied the change, a caller's *next* write could not even start until the
+previous cycle finished.
+
+Instead ``async_queue_write`` returns immediately: the new value is shown
+optimistically (so a caller that reads the entity back sees it straight away)
+and everything that arrives within WRITE_BUFFER_SECONDS of each other is sent
+as ONE setDeviceShadow call followed by ONE status-poll loop and ONE refetch.
 """
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
+import time
 from datetime import timedelta
-from typing import Any
-
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .api import DuracellApiClient, DuracellApiError
 from .const import (
-    CONF_AUTHORIZATION,
-    CONF_GOODS_ID,
-    CONF_SIGN,
     DOMAIN,
-    GET_DEVICE_SHADOW_STATUS_URL,
-    GET_DEVICE_SHADOW_URL,
-    PAGE_FLAGE,
     POWER_REGISTER_ZERO_PAIR,
-    SET_DEVICE_SHADOW_URL,
     SHADOW_SCAN_INTERVAL,
     SHADOW_STATUS_POLL_INTERVAL,
     SHADOW_STATUS_TIMEOUT,
+    WRITE_BUFFER_MAX_SECONDS,
+    WRITE_BUFFER_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
-    """Holds the flattened device-shadow register map and handles writes."""
+    """Holds the device-shadow register map and a buffer of unsent changes."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        self.entry = entry
-        self.session = async_get_clientsession(hass)
-        self._write_lock = asyncio.Lock()
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, client: DuracellApiClient
+    ) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=f"{DOMAIN}_shadow",
             update_interval=timedelta(seconds=SHADOW_SCAN_INTERVAL),
         )
+        self.client = client
+        self._write_lock = asyncio.Lock()
+        self._pending: dict[str, str] = {}  # buffered, not sent yet
+        self._inflight: dict[str, str] = {}  # sent, waiting for the inverter
+        self._first_pending_at: float | None = None
+        self._flush_unsub: CALLBACK_TYPE | None = None
 
-    def _base_payload(self) -> dict[str, Any]:
-        return {
-            "sign": self.entry.data[CONF_SIGN],
-            "GoodsID": self.entry.data[CONF_GOODS_ID],
-            "pageFlage": PAGE_FLAGE,
-        }
-
-    def _headers(self) -> dict[str, str]:
-        return {
-            "authorization": self.entry.data[CONF_AUTHORIZATION],
-            "content-type": "application/json",
-            "cookie": "timezone=Europe%2FLondon",
-        }
-
-    @staticmethod
-    def _flatten(raw: list[dict[str, str]]) -> dict[str, str]:
-        flat: dict[str, str] = {}
-        for item in raw:
-            flat.update(item)
-        return flat
+    # ----------------------------------------------------------------- reading
 
     async def _async_update_data(self) -> dict[str, str]:
-        return await self._async_get_shadow()
-
-    async def _async_get_shadow(self) -> dict[str, str]:
-        payload = self._base_payload()
         try:
-            async with asyncio.timeout(20):
-                resp = await self.session.post(
-                    GET_DEVICE_SHADOW_URL, headers=self._headers(), json=payload
-                )
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"Error fetching device shadow: {err}") from err
+            return await self.client.async_get_shadow()
+        except DuracellApiError as err:
+            raise UpdateFailed(str(err)) from err
 
-        if not isinstance(data, list):
-            raise UpdateFailed("Unexpected GetDeviceShadow response format")
+    def get_value(self, register: str) -> str | None:
+        """Current value of a register, including changes that are still in flight.
 
-        return self._flatten(data)
-
-    async def async_write_registers(self, values: dict[str, str]) -> None:
-        """Write one or more registers, wait for the inverter to apply them, then refresh.
-
-        Automatically adds the paired "-1 register = 0" companion values that
-        the power registers require (see POWER_REGISTER_ZERO_PAIR).
+        Buffered and in-flight values win over the last fetched data, so an
+        entity shows what was just requested instead of flickering back to the
+        old value until the inverter has confirmed.
         """
-        payload_values = dict(values)
+        if register in self._pending:
+            return self._pending[register]
+        if register in self._inflight:
+            return self._inflight[register]
+        return (self.data or {}).get(register)
+
+    # ---------------------------------------------------------------- buffering
+
+    @callback
+    def async_queue_write(self, values: dict[str, str], *, force: bool = False) -> None:
+        """Buffer register changes; they are sent together after a short quiet period.
+
+        Returns immediately. Values that already match what the inverter has
+        (or is about to have) are dropped, like the web page which only sends
+        changed fields - unless ``force`` is set.
+        """
+        changed = False
+        known = self.data or {}
+        for register, value in values.items():
+            baseline = self._inflight.get(register, known.get(register))
+            if not force and baseline == value:
+                # No-op now; also cancels an earlier buffered change that this reverts.
+                if self._pending.pop(register, None) is not None:
+                    changed = True
+                continue
+            if self._pending.get(register) != value:
+                self._pending[register] = value
+                changed = True
+
+        if not self._pending:
+            self._cancel_flush_timer()
+            self._first_pending_at = None
+        elif changed or force:
+            self._schedule_flush()
+
+        if changed:
+            self.client.log(
+                "Buffered inverter write %s (%d change(s) waiting to be sent)",
+                values,
+                len(self._pending),
+            )
+            self.async_update_listeners()  # publish the optimistic values
+
+    def _schedule_flush(self) -> None:
+        now = time.monotonic()
+        if self._first_pending_at is None:
+            self._first_pending_at = now
+        remaining = self._first_pending_at + WRITE_BUFFER_MAX_SECONDS - now
+        delay = max(0.0, min(WRITE_BUFFER_SECONDS, remaining))
+        self._cancel_flush_timer()
+        self._flush_unsub = async_call_later(self.hass, delay, self._handle_flush_timer)
+
+    def _cancel_flush_timer(self) -> None:
+        if self._flush_unsub is not None:
+            self._flush_unsub()
+            self._flush_unsub = None
+
+    @callback
+    def _handle_flush_timer(self, _now: object) -> None:
+        self._flush_unsub = None
+        self.hass.async_create_background_task(
+            self._async_flush_background(), name=f"{DOMAIN} buffered write"
+        )
+
+    async def _async_flush_background(self) -> None:
+        try:
+            await self._async_flush()
+        except DuracellApiError as err:
+            _LOGGER.error(
+                "Buffered write to the inverter failed; the change was NOT applied: %s",
+                err,
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Unexpected error writing buffered changes to the inverter")
+
+    @callback
+    def async_cancel_buffer(self) -> None:
+        """Called on unload: stop the timer and say so if changes are being dropped."""
+        self._cancel_flush_timer()
+        if self._pending:
+            _LOGGER.warning(
+                "Discarding %d buffered inverter change(s) because the integration "
+                "is unloading: %s",
+                len(self._pending),
+                self._pending,
+            )
+            self._pending = {}
+
+    # ------------------------------------------------------------------ writing
+
+    async def async_flush(self) -> None:
+        """Send everything buffered right now and wait until the inverter applied it."""
+        self._cancel_flush_timer()
+        await self._async_flush()
+
+    async def async_write_now(self, values: dict[str, str], *, force: bool = False) -> None:
+        """Merge ``values`` into the buffer, send immediately, and wait for the result."""
+        self.async_queue_write(values, force=force)
+        await self.async_flush()
+
+    async def _async_flush(self) -> None:
+        async with self._write_lock:
+            if not self._pending:
+                return
+            batch, self._pending = self._pending, {}
+            self._first_pending_at = None
+            self._inflight = batch
+
+            success = False
+            fresh: dict[str, str] = {}
+            try:
+                await self._async_apply(batch)
+                try:
+                    fresh = await self.client.async_get_shadow()
+                except DuracellApiError as err:
+                    # The inverter confirmed the write; only the refetch failed.
+                    _LOGGER.warning("Write applied but refreshing settings failed: %s", err)
+                    fresh = {**(self.data or {}), **batch}
+                success = True
+            finally:
+                self._inflight = {}
+                if success:
+                    self.async_set_updated_data(fresh)
+                else:
+                    # Failed: drop the optimistic values so entities show reality.
+                    self.async_update_listeners()
+
+    async def _async_apply(self, batch: dict[str, str]) -> None:
+        payload_values = dict(batch)
+        # Every power register needs the register just below it zeroed.
         for register, zero_register in POWER_REGISTER_ZERO_PAIR.items():
             if register in payload_values:
                 payload_values.setdefault(zero_register, "0")
 
-        async with self._write_lock:
-            payload = self._base_payload()
-            payload["ModbusArr"] = json.dumps(payload_values)
+        self.client.log(
+            "Sending %d register(s) to the inverter in one call: %s",
+            len(payload_values),
+            payload_values,
+        )
+        await self.client.async_set_shadow(payload_values)
+        await self._async_wait_for_status(payload_values)
 
-            try:
-                async with asyncio.timeout(20):
-                    resp = await self.session.post(
-                        SET_DEVICE_SHADOW_URL, headers=self._headers(), json=payload
-                    )
-                    resp.raise_for_status()
-                    result = await resp.json(content_type=None)
-            except Exception as err:  # noqa: BLE001
-                raise UpdateFailed(f"Error sending SetDeviceShadow: {err}") from err
-
-            if not result.get("status"):
-                raise UpdateFailed(f"Inverter rejected the write: {result}")
-
-            await self._async_wait_for_status(payload)
-
-            fresh = await self._async_get_shadow()
-            self.async_set_updated_data(fresh)
-
-    async def _async_wait_for_status(self, status_payload: dict[str, Any]) -> None:
-        """Poll GetDeviceShadowStatus with the same body until status is true."""
-        elapsed = 0
-        while elapsed < SHADOW_STATUS_TIMEOUT:
-            try:
-                async with asyncio.timeout(20):
-                    resp = await self.session.post(
-                        GET_DEVICE_SHADOW_STATUS_URL,
-                        headers=self._headers(),
-                        json=status_payload,
-                    )
-                    resp.raise_for_status()
-                    result = await resp.json(content_type=None)
-            except Exception as err:  # noqa: BLE001
-                raise UpdateFailed(
-                    f"Error polling GetDeviceShadowStatus: {err}"
-                ) from err
-
-            if result.get("status"):
+    async def _async_wait_for_status(self, registers: dict[str, str]) -> None:
+        """Poll getDeviceShadowStatus (same body as the write) until it reports done."""
+        deadline = time.monotonic() + SHADOW_STATUS_TIMEOUT
+        while True:
+            if await self.client.async_get_shadow_status(registers):
                 return
-
+            if time.monotonic() >= deadline:
+                raise DuracellApiError(
+                    "Timed out waiting for the inverter to apply the change"
+                )
             await asyncio.sleep(SHADOW_STATUS_POLL_INTERVAL)
-            elapsed += SHADOW_STATUS_POLL_INTERVAL
-
-        raise UpdateFailed("Timed out waiting for the inverter to apply the change")

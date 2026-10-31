@@ -8,8 +8,7 @@
           "authorization": "Authorization header value",
           "sign": "Sign",
           "goods_id": "GoodsID",
-          "member_id": "MemberAutoID",
-          "scan_interval": "Scan interval (seconds)"
+          "member_id": "MemberAutoID"
         }
       }
     },
@@ -23,8 +22,89 @@
   "options": {
     "step": {
       "init": {
+        "title": "Duracell Dura-i options",
+        "description": "Log every call this integration makes to the Duracell web interface. Credentials and other private values (authorization, cookie, sign, GoodsID, MemberAutoID, serial numbers, SSIDs, addresses, coordinates) are blanked out. Entries are written at INFO level to the logger custom_components.duracell_dura_i.api, so look in the full/raw log rather than the error list.",
         "data": {
-          "scan_interval": "Scan interval (seconds)"
+          "api_log_mode": "Web API call logging"
+        }
+      }
+    }
+  },
+  "selector": {
+    "api_log_mode": {
+      "options": {
+        "off": "Off",
+        "summary": "Summary - one line per call",
+        "detailed": "Detailed - redacted request and response bodies"
+      }
+    }
+  },
+  "services": {
+    "set_schedule_slot": {
+      "name": "Set schedule slot",
+      "description": "Change any combination of fields in one charge/discharge schedule slot. Everything is sent to the inverter in a single call. Fields that already match the inverter's current settings are skipped.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Which Duracell Dura-i to use. Only needed if you have more than one."
+        },
+        "slot": {
+          "name": "Slot",
+          "description": "Schedule slot number (1 to 3)."
+        },
+        "frequency": {
+          "name": "Frequency",
+          "description": "Run the schedule once or every day."
+        },
+        "charge_start": {
+          "name": "Charge start",
+          "description": "Time the charge window starts."
+        },
+        "charge_end": {
+          "name": "Charge end",
+          "description": "Time the charge window ends."
+        },
+        "discharge_start": {
+          "name": "Discharge start",
+          "description": "Time the discharge window starts."
+        },
+        "discharge_end": {
+          "name": "Discharge end",
+          "description": "Time the discharge window ends."
+        },
+        "charge_power": {
+          "name": "Charge power",
+          "description": "Charge power in watts."
+        },
+        "charge_end_soc": {
+          "name": "Charge end SOC",
+          "description": "Stop charging at this battery percentage."
+        },
+        "discharge_power": {
+          "name": "Discharge power",
+          "description": "Discharge power in watts."
+        },
+        "discharge_end_soc": {
+          "name": "Discharge end SOC",
+          "description": "Stop discharging at this battery percentage."
+        },
+        "charge_by_grid": {
+          "name": "Charge by grid",
+          "description": "Also turn the (global) Charge By Grid setting on or off in the same call."
+        }
+      }
+    },
+    "write_registers": {
+      "name": "Write registers",
+      "description": "Advanced: write raw register values in a single call, e.g. {\"2102\": 5918, \"2103\": 1310}. Registers must already exist in the inverter's settings. Always sent, even if the value looks unchanged.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Which Duracell Dura-i to use. Only needed if you have more than one."
+        },
+        "registers": {
+          "name": "Registers",
+          "description": "Mapping of 4-digit hex register address to integer value."
         }
       }
     }

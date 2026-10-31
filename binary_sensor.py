@@ -35,7 +35,8 @@ class DuracellOnlineBinarySensor(
     """Whether the Duracell inverter is currently reporting as online."""
 
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-    _attr_name = "Duracell Inverter On-Line"
+    _attr_has_entity_name = True
+    _attr_name = "Inverter On-Line"
 
     def __init__(self, coordinator: DuracellEnergyCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)

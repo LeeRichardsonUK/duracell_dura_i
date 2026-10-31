@@ -27,7 +27,8 @@ class DuracellChargeByGridSwitch(
 ):
     """Whether the battery is allowed to charge from the grid."""
 
-    _attr_name = "Duracell Charge By Grid"
+    _attr_has_entity_name = True
+    _attr_name = "Charge By Grid"
 
     def __init__(self, coordinator: DuracellShadowCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -40,15 +41,13 @@ class DuracellChargeByGridSwitch(
 
     @property
     def is_on(self) -> bool | None:
-        if not self.coordinator.data:
-            return None
-        raw = self.coordinator.data.get(CHARGE_BY_GRID_REGISTER)
+        raw = self.coordinator.get_value(CHARGE_BY_GRID_REGISTER)
         if raw is None:
             return None
         return raw == "1"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self.coordinator.async_write_registers({CHARGE_BY_GRID_REGISTER: "1"})
+        self.coordinator.async_queue_write({CHARGE_BY_GRID_REGISTER: "1"})
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self.coordinator.async_write_registers({CHARGE_BY_GRID_REGISTER: "0"})
+        self.coordinator.async_queue_write({CHARGE_BY_GRID_REGISTER: "0"})

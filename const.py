@@ -9,9 +9,19 @@ CONF_AUTHORIZATION = "authorization"
 CONF_SIGN = "sign"
 CONF_GOODS_ID = "goods_id"
 CONF_MEMBER_ID = "member_id"
-CONF_SCAN_INTERVAL = "scan_interval"
 
-DEFAULT_SCAN_INTERVAL = 60  # seconds
+# Options (Configure dialog)
+CONF_API_LOG_MODE = "api_log_mode"
+LOG_OFF = "off"
+LOG_SUMMARY = "summary"
+LOG_DETAILED = "detailed"
+LOG_MODES = [LOG_OFF, LOG_SUMMARY, LOG_DETAILED]
+LOG_BODY_MAX_CHARS = 6000  # truncate very large request/response bodies in logs
+
+# Telemetry poll interval. Deliberately fixed - not exposed in any UI.
+TELEMETRY_SCAN_INTERVAL = 60  # seconds
+
+REQUEST_TIMEOUT = 20  # seconds per HTTP call
 
 # InverterDetailInfoNewone lives under the Senergytec controller.
 API_BASE = (
@@ -35,6 +45,16 @@ GET_DEVICE_SHADOW_STATUS_URL = f"{SHADOW_API_BASE}/getDeviceShadowStatus"
 SHADOW_SCAN_INTERVAL = 300  # seconds
 SHADOW_STATUS_POLL_INTERVAL = 2  # seconds between GetDeviceShadowStatus polls
 SHADOW_STATUS_TIMEOUT = 30  # seconds to wait for the inverter to ack a write
+
+# Write buffering: changes arriving within WRITE_BUFFER_SECONDS of each other
+# are merged into ONE setDeviceShadow call. A steady trickle of writes is still
+# flushed after WRITE_BUFFER_MAX_SECONDS so nothing is held back indefinitely.
+WRITE_BUFFER_SECONDS = 2.0
+WRITE_BUFFER_MAX_SECONDS = 10.0
+
+# Limits for the writable number entities / services.
+POWER_MAX = 10000  # W - guessed ceiling; the sample data only reached 6000
+POWER_STEP = 50
 
 # "pageFlage" was 7 in every captured GetDeviceShadow/SetDeviceShadow/
 # GetDeviceShadowStatus request.

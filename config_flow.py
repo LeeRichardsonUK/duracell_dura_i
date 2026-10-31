@@ -3,23 +3,27 @@ from __future__ import annotations
 
 from typing import Any
 
-import asyncio
 import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
+from .api import DuracellApiClient, DuracellApiError
 from .const import (
-    API_URL,
+    CONF_API_LOG_MODE,
     CONF_AUTHORIZATION,
     CONF_GOODS_ID,
     CONF_MEMBER_ID,
-    CONF_SCAN_INTERVAL,
     CONF_SIGN,
-    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    LOG_MODES,
+    LOG_OFF,
 )
 
 DATA_SCHEMA = vol.Schema(
@@ -28,27 +32,20 @@ DATA_SCHEMA = vol.Schema(
         vol.Required(CONF_SIGN): str,
         vol.Required(CONF_GOODS_ID): str,
         vol.Required(CONF_MEMBER_ID): str,
-        vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): int,
     }
 )
 
 
 async def _test_credentials(hass: HomeAssistant, data: dict[str, Any]) -> None:
-    """Attempt one call against the API to validate the supplied credentials."""
-    session = async_get_clientsession(hass)
-    headers = {
-        "authorization": data[CONF_AUTHORIZATION],
-        "content-type": "application/json",
-        "cookie": "timezone=Europe%2FLondon",
-    }
-    payload = {
-        "sign": data[CONF_SIGN],
-        "GoodsID": data[CONF_GOODS_ID],
-        "MemberAutoID": data[CONF_MEMBER_ID],
-    }
-    async with asyncio.timeout(20):
-        resp = await session.post(API_URL, headers=headers, json=payload)
-        resp.raise_for_status()
+    """Make one telemetry call to validate the supplied credentials."""
+    client = DuracellApiClient(
+        hass,
+        authorization=data[CONF_AUTHORIZATION],
+        sign=data[CONF_SIGN],
+        goods_id=data[CONF_GOODS_ID],
+        member_id=data[CONF_MEMBER_ID],
+    )
+    await client.async_get_telemetry()
 
 
 class DuracellEnergyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -66,12 +63,10 @@ class DuracellEnergyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             try:
                 await _test_credentials(self.hass, user_input)
-            except Exception:  # noqa: BLE001
+            except DuracellApiError:
                 errors["base"] = "cannot_connect"
             else:
-                return self.async_create_entry(
-                    title="Duracell Dura-i", data=user_input
-                )
+                return self.async_create_entry(title="Duracell Dura-i", data=user_input)
 
         return self.async_show_form(
             step_id="user", data_schema=DATA_SCHEMA, errors=errors
@@ -81,14 +76,11 @@ class DuracellEnergyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def async_get_options_flow(
         config_entry: config_entries.ConfigEntry,
     ) -> DuracellEnergyOptionsFlow:
-        return DuracellEnergyOptionsFlow(config_entry)
+        return DuracellEnergyOptionsFlow()
 
 
 class DuracellEnergyOptionsFlow(config_entries.OptionsFlow):
-    """Allow changing the scan interval after setup."""
-
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
+    """Options: web API call logging (self.config_entry is provided by HA)."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -96,11 +88,16 @@ class DuracellEnergyOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        current = self.config_entry.options.get(
-            CONF_SCAN_INTERVAL,
-            self.config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-        )
+        current = self.config_entry.options.get(CONF_API_LOG_MODE, LOG_OFF)
         schema = vol.Schema(
-            {vol.Optional(CONF_SCAN_INTERVAL, default=current): int}
+            {
+                vol.Required(CONF_API_LOG_MODE, default=current): SelectSelector(
+                    SelectSelectorConfig(
+                        options=LOG_MODES,
+                        translation_key=CONF_API_LOG_MODE,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                )
+            }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

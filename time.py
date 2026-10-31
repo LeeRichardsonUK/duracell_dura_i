@@ -30,22 +30,22 @@ def _build_descriptions() -> tuple[DuracellTimeEntityDescription, ...]:
             [
                 DuracellTimeEntityDescription(
                     key=f"slot{slot.index}_charge_start",
-                    name=f"Duracell Schedule {slot.index} Charge Start",
+                    name=f"Schedule {slot.index} Charge Start",
                     register=slot.charge_start_register,
                 ),
                 DuracellTimeEntityDescription(
                     key=f"slot{slot.index}_charge_end",
-                    name=f"Duracell Schedule {slot.index} Charge End",
+                    name=f"Schedule {slot.index} Charge End",
                     register=slot.charge_end_register,
                 ),
                 DuracellTimeEntityDescription(
                     key=f"slot{slot.index}_discharge_start",
-                    name=f"Duracell Schedule {slot.index} Discharge Start",
+                    name=f"Schedule {slot.index} Discharge Start",
                     register=slot.discharge_start_register,
                 ),
                 DuracellTimeEntityDescription(
                     key=f"slot{slot.index}_discharge_end",
-                    name=f"Duracell Schedule {slot.index} Discharge End",
+                    name=f"Schedule {slot.index} Discharge End",
                     register=slot.discharge_end_register,
                 ),
             ]
@@ -70,6 +70,7 @@ class DuracellTime(CoordinatorEntity[DuracellShadowCoordinator], TimeEntity):
     """A single writable time-of-day register."""
 
     entity_description: DuracellTimeEntityDescription
+    _attr_has_entity_name = True
 
     def __init__(
         self,
@@ -88,12 +89,11 @@ class DuracellTime(CoordinatorEntity[DuracellShadowCoordinator], TimeEntity):
 
     @property
     def native_value(self) -> dt_time | None:
-        if not self.coordinator.data:
-            return None
-        raw = self.coordinator.data.get(self.entity_description.register)
-        return decode_register_time(raw)
+        return decode_register_time(
+            self.coordinator.get_value(self.entity_description.register)
+        )
 
     async def async_set_value(self, value: dt_time) -> None:
-        await self.coordinator.async_write_registers(
+        self.coordinator.async_queue_write(
             {self.entity_description.register: encode_register_time(value)}
         )
