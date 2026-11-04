@@ -76,6 +76,11 @@ set_schedule_slot:
       required: false
       selector:
         boolean:
+    ignore_hold_charge:
+      required: false
+      default: true
+      selector:
+        boolean:
 
 write_registers:
   fields:

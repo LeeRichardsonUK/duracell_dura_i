@@ -42,7 +42,7 @@
   "services": {
     "set_schedule_slot": {
       "name": "Set schedule slot",
-      "description": "Change any combination of fields in one charge/discharge schedule slot. Everything is sent to the inverter in a single call. Fields that already match the inverter's current settings are skipped.",
+      "description": "Change any combination of fields in one charge/discharge schedule slot. Everything is sent to the inverter in a single call. Fields that already match the inverter's current settings are skipped. A charge whose end SOC is below the battery's current charge (a \"hold charge\") is ignored, because Duracell inverters hold the current level instead of discharging down to it. The response lists what was written and what was ignored.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -91,6 +91,10 @@
         "charge_by_grid": {
           "name": "Charge by grid",
           "description": "Also turn the (global) Charge By Grid setting on or off in the same call."
+        },
+        "ignore_hold_charge": {
+          "name": "Ignore hold charge",
+          "description": "Skip the charge fields (start, end, power, end SOC, and turning charge by grid on) when the charge end SOC is below the battery's current SOC, so the battery keeps discharging normally until it reaches that level. Turn off to apply such a charge anyway."
         }
       }
     },

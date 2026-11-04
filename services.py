@@ -7,7 +7,8 @@ as ONE call to the inverter and only return once the inverter has applied it
 * duracell_dura_i.set_schedule_slot - friendly: one charge/discharge slot,
   any combination of fields, with times as HH:MM and the register encoding
   (and the "-1 register must be zero" rule) handled for you. Fields that
-  already match the inverter are skipped.
+  already match the inverter are skipped. A "hold charge" (charge end SOC
+  below the battery's current SOC) is ignored - see is_hold_charge().
 * duracell_dura_i.write_registers   - raw: {register: value} for anything else.
   Always sent, even if the cached value looks identical.
 """
@@ -18,7 +19,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
@@ -42,6 +43,12 @@ ATTR_CHARGE_END_SOC = "charge_end_soc"
 ATTR_DISCHARGE_POWER = "discharge_power"
 ATTR_DISCHARGE_END_SOC = "discharge_end_soc"
 ATTR_CHARGE_BY_GRID = "charge_by_grid"
+ATTR_IGNORE_HOLD_CHARGE = "ignore_hold_charge"
+
+# Everything that makes up "a charge" in a slot. Dropped together, because a
+# half-applied charge (new window but old end SOC, say) would grid-charge to a
+# stale target.
+CHARGE_FIELDS = (ATTR_CHARGE_START, ATTR_CHARGE_END, ATTR_CHARGE_POWER, ATTR_CHARGE_END_SOC)
 
 FREQUENCY_TO_REGISTER = {"once": "0", "everyday": "1"}
 
@@ -64,8 +71,16 @@ def _registers(value: Any) -> dict[str, str]:
     return result
 
 
-_POWER = vol.All(vol.Coerce(int), vol.Range(min=0, max=POWER_MAX))
-_PERCENT = vol.All(vol.Coerce(int), vol.Range(min=0, max=100))
+def _to_int(value: Any) -> int:
+    """Accept 40, 40.0 and "40"/"40.0" (templated values often arrive as floats)."""
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError) as err:
+        raise vol.Invalid("must be a number") from err
+
+
+_POWER = vol.All(_to_int, vol.Range(min=0, max=POWER_MAX))
+_PERCENT = vol.All(_to_int, vol.Range(min=0, max=100))
 
 WRITE_REGISTERS_SCHEMA = vol.Schema(
     {
@@ -78,7 +93,7 @@ SET_SCHEDULE_SLOT_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Required(ATTR_SLOT): vol.All(
-            vol.Coerce(int), vol.Range(min=1, max=len(SCHEDULE_SLOTS))
+            _to_int, vol.Range(min=1, max=len(SCHEDULE_SLOTS))
         ),
         vol.Optional(ATTR_FREQUENCY): vol.In(list(FREQUENCY_TO_REGISTER)),
         vol.Optional(ATTR_CHARGE_START): cv.time,
@@ -90,24 +105,59 @@ SET_SCHEDULE_SLOT_SCHEMA = vol.Schema(
         vol.Optional(ATTR_DISCHARGE_POWER): _POWER,
         vol.Optional(ATTR_DISCHARGE_END_SOC): _PERCENT,
         vol.Optional(ATTR_CHARGE_BY_GRID): cv.boolean,
+        vol.Optional(ATTR_IGNORE_HOLD_CHARGE, default=True): cv.boolean,
     }
 )
 
 
-def _get_coordinator(hass: HomeAssistant, call: ServiceCall) -> DuracellShadowCoordinator:
+def _get_entry_data(hass: HomeAssistant, call: ServiceCall) -> dict[str, Any]:
+    """Return the {"data": telemetry coordinator, "shadow": shadow coordinator} pair."""
     loaded: dict[str, Any] = hass.data.get(DOMAIN, {})
     entry_id = call.data.get(ATTR_CONFIG_ENTRY_ID)
     if entry_id:
         if entry_id not in loaded:
             raise ServiceValidationError(f"Config entry {entry_id} is not loaded")
-        return loaded[entry_id]["shadow"]
+        return loaded[entry_id]
     if not loaded:
         raise ServiceValidationError("The Duracell Dura-i integration is not set up")
     if len(loaded) > 1:
         raise ServiceValidationError(
             "More than one Duracell Dura-i entry is set up; specify config_entry_id"
         )
-    return next(iter(loaded.values()))["shadow"]
+    return next(iter(loaded.values()))
+
+
+def _get_coordinator(hass: HomeAssistant, call: ServiceCall) -> DuracellShadowCoordinator:
+    return _get_entry_data(hass, call)["shadow"]
+
+
+def _current_soc(telemetry: Any) -> float | None:
+    """Battery state of charge (%) from the latest telemetry poll, if known."""
+    try:
+        return float((getattr(telemetry, "data", None) or {}).get("SOC"))
+    except (TypeError, ValueError):
+        return None
+
+
+def is_hold_charge(data: dict[str, Any], current_soc: float | None) -> bool:
+    """True if this call asks for a charge whose end SOC is below the battery's SOC.
+
+    Predbat calls that a "hold charge": it expects the inverter to discharge
+    down to the target and then import from the grid to stay there. Duracell
+    inverters instead stop using the battery and hold the CURRENT level, so
+    such a request is ignored; once the battery has fallen to the target the
+    same request is no longer "below" and gets applied (the inverter then holds
+    at that level, which is what Predbat wanted).
+
+    An explicit charge_power of 0 is a request to stop charging, never a hold,
+    so it is always passed through. Unknown SOC also passes through.
+    """
+    if current_soc is None:
+        return False
+    target = data.get(ATTR_CHARGE_END_SOC)
+    if target is None or data.get(ATTR_CHARGE_POWER) == 0:
+        return False
+    return target < current_soc
 
 
 def build_slot_registers(data: dict[str, Any]) -> dict[str, str]:
@@ -164,15 +214,43 @@ def async_register_services(hass: HomeAssistant) -> None:
         # cached value happens to match.
         await coordinator.async_write_now(registers, force=True)
 
-    async def handle_set_schedule_slot(call: ServiceCall) -> None:
-        coordinator = _get_coordinator(hass, call)
-        values = build_slot_registers(call.data)
-        if not values:
+    async def handle_set_schedule_slot(call: ServiceCall) -> dict[str, Any]:
+        entry_data = _get_entry_data(hass, call)
+        coordinator: DuracellShadowCoordinator = entry_data["shadow"]
+
+        data = dict(call.data)
+        ignore_hold = data.pop(ATTR_IGNORE_HOLD_CHARGE, True)
+        if not build_slot_registers(data):
             raise ServiceValidationError("Provide at least one field to change")
-        # Desired-state semantics: fields that already match the inverter are
-        # skipped, so calling this every cycle with unchanged values does not
-        # trigger a needless write.
-        await coordinator.async_write_now(values)
+
+        soc = _current_soc(entry_data["data"])
+        ignored: list[str] = []
+        if ignore_hold and is_hold_charge(data, soc):
+            ignored = [attr for attr in CHARGE_FIELDS if attr in data]
+            for attr in ignored:
+                del data[attr]
+            # Switching grid charging ON belongs to the ignored charge; switching
+            # it OFF is always safe, so that is still passed through.
+            if data.get(ATTR_CHARGE_BY_GRID):
+                del data[ATTR_CHARGE_BY_GRID]
+                ignored.append(ATTR_CHARGE_BY_GRID)
+            coordinator.client.log(
+                "Ignoring hold charge for slot %s: end SOC %s%% is below the battery's "
+                "current %s%%; not writing %s",
+                data[ATTR_SLOT],
+                call.data[ATTR_CHARGE_END_SOC],
+                soc,
+                ignored,
+            )
+
+        values = build_slot_registers(data)
+        if values:
+            # Desired-state semantics: fields that already match the inverter are
+            # skipped, so calling this every cycle with unchanged values does not
+            # trigger a needless write.
+            await coordinator.async_write_now(values)
+
+        return {"written_registers": values, "ignored_fields": ignored, "battery_soc": soc}
 
     hass.services.async_register(
         DOMAIN, SERVICE_WRITE_REGISTERS, handle_write_registers, schema=WRITE_REGISTERS_SCHEMA
@@ -182,4 +260,5 @@ def async_register_services(hass: HomeAssistant) -> None:
         SERVICE_SET_SCHEDULE_SLOT,
         handle_set_schedule_slot,
         schema=SET_SCHEDULE_SLOT_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
