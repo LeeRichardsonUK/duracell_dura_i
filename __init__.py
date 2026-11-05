@@ -1,7 +1,9 @@
 """The Duracell Dura-i integration."""
 from __future__ import annotations
 
+import asyncio
 import logging
+import sys
 from datetime import timedelta
 from typing import Any
 
@@ -22,6 +24,7 @@ from .const import (
     CONF_SIGN,
     DOMAIN,
     LOG_OFF,
+    SHADOW_STATUS_TIMEOUT,
     TELEMETRY_SCAN_INTERVAL,
 )
 from .services import async_register_services
@@ -134,19 +137,70 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     _async_migrate_entity_ids(hass, entry)
 
+    data_at_setup = dict(entry.data)
+
+    async def _async_entry_updated(hass: HomeAssistant, updated: ConfigEntry) -> None:
+        """Apply option changes live.
+
+        Reloading the entry makes every entity go Unavailable for a second or
+        so and throws away buffered writes, so only do that if the credentials
+        themselves changed. The logging mode needs no reload: the client reads
+        it on every call.
+        """
+        if dict(updated.data) != data_at_setup:
+            _LOGGER.info("Duracell Dura-i credentials changed; reloading the integration")
+            await hass.config_entries.async_reload(updated.entry_id)
+            return
+        mode = log_mode()
+        configure_api_logging(mode)
+        _LOGGER.info("Duracell Dura-i options updated (API call logging: %s); no reload needed", mode)
+
     entry.async_on_unload(shadow_coordinator.async_cancel_buffer)
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when options (e.g. API call logging) change."""
-    await hass.config_entries.async_reload(entry.entry_id)
+def _describe_caller(skip: int = 2) -> str:
+    """Name the chain of HA / integration functions that led to this call.
+
+    Walks frames directly (no source-file reads, which would block the event
+    loop). Used to record WHO asked for an unload, since HA does not log that.
+    """
+    names: list[str] = []
+    frame = sys._getframe(skip)  # noqa: SLF001
+    while frame is not None and len(names) < 12:
+        path = frame.f_code.co_filename.replace("\\", "/")
+        if "/homeassistant/" in path:
+            module = path.rsplit("/homeassistant/", 1)[1]
+        elif "/custom_components/" in path:
+            module = "custom_components/" + path.rsplit("/custom_components/", 1)[1]
+        else:
+            module = None
+        if module:
+            names.append(f"{module.removesuffix('.py')}:{frame.f_code.co_name}")
+        frame = frame.f_back
+    return " <- ".join(names) or "unknown"
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
+    # Every unload makes all entities Unavailable until setup completes again,
+    # so always record who asked for it.
+    _LOGGER.info("Unloading Duracell Dura-i (requested via: %s)", _describe_caller())
+
+    # Don't lose changes that Predbat just made: send anything still buffered
+    # (and let an in-flight write finish) before the entities go away.
+    entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if entry_data:
+        try:
+            async with asyncio.timeout(SHADOW_STATUS_TIMEOUT + 10):
+                await entry_data["shadow"].async_flush()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "Buffered inverter changes could not be sent before unloading: %s", err
+            )
+
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id)
