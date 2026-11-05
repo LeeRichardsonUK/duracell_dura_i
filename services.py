@@ -11,19 +11,34 @@ as ONE call to the inverter and only return once the inverter has applied it
   below the battery's current SOC) is ignored - see is_hold_charge().
 * duracell_dura_i.write_registers   - raw: {register: value} for anything else.
   Always sent, even if the cached value looks identical.
+
+Every call is also recorded in Home Assistant's Activity pane (logbook) with
+its outcome - applied, already set, ignored hold charge, rejected or failed.
+How much is recorded is set by the "Activity" option (all / changes only / off).
 """
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .const import CHARGE_BY_GRID_REGISTER, DOMAIN, POWER_MAX, SCHEDULE_SLOTS
+from .activity import async_log_activity
+from .const import (
+    ACTIVITY_ALL,
+    ACTIVITY_CHANGES,
+    ACTIVITY_OFF,
+    CHARGE_BY_GRID_REGISTER,
+    CONF_ACTIVITY_LOG_MODE,
+    DOMAIN,
+    POWER_MAX,
+    SCHEDULE_SLOTS,
+)
 from .shadow import DuracellShadowCoordinator
 from .util import encode_register_time
 
@@ -192,65 +207,159 @@ def build_slot_registers(data: dict[str, Any]) -> dict[str, str]:
     return values
 
 
+def _hhmm(value: Any) -> str:
+    return value.strftime("%H:%M")
+
+
+def _window(kind: str, start: Any, end: Any) -> list[str]:
+    if start is not None and end is not None:
+        return [f"{kind} {_hhmm(start)}-{_hhmm(end)}"]
+    if start is not None:
+        return [f"{kind} start {_hhmm(start)}"]
+    if end is not None:
+        return [f"{kind} end {_hhmm(end)}"]
+    return []
+
+
+def describe_slot_request(data: Mapping[str, Any]) -> str:
+    """Human-readable summary of a set_schedule_slot call, for the Activity pane."""
+    parts: list[str] = []
+    if ATTR_FREQUENCY in data:
+        parts.append(f"frequency {data[ATTR_FREQUENCY]}")
+    parts += _window("charge", data.get(ATTR_CHARGE_START), data.get(ATTR_CHARGE_END))
+    if ATTR_CHARGE_POWER in data:
+        parts.append(f"charge power {data[ATTR_CHARGE_POWER]} W")
+    if ATTR_CHARGE_END_SOC in data:
+        parts.append(f"charge end SOC {data[ATTR_CHARGE_END_SOC]}%")
+    parts += _window("discharge", data.get(ATTR_DISCHARGE_START), data.get(ATTR_DISCHARGE_END))
+    if ATTR_DISCHARGE_POWER in data:
+        parts.append(f"discharge power {data[ATTR_DISCHARGE_POWER]} W")
+    if ATTR_DISCHARGE_END_SOC in data:
+        parts.append(f"discharge end SOC {data[ATTR_DISCHARGE_END_SOC]}%")
+    if ATTR_CHARGE_BY_GRID in data:
+        parts.append(f"charge by grid {'on' if data[ATTR_CHARGE_BY_GRID] else 'off'}")
+    return f"slot {data[ATTR_SLOT]}: " + (", ".join(parts) or "no fields")
+
+
+def _log_activity(
+    hass: HomeAssistant,
+    entry_data: dict[str, Any],
+    call: ServiceCall,
+    message: str,
+    *,
+    changed: bool,
+) -> None:
+    """Record a service call in the Activity pane, honouring the Activity option.
+
+    ``changed`` is True when something was written, or the call failed or was
+    rejected; False for calls that needed no change or were an ignored hold.
+    """
+    entry = entry_data.get("entry")
+    mode = entry.options.get(CONF_ACTIVITY_LOG_MODE, ACTIVITY_ALL) if entry else ACTIVITY_ALL
+    if mode == ACTIVITY_OFF or (mode == ACTIVITY_CHANGES and not changed):
+        return
+    async_log_activity(hass, message, context=call.context)
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the integration's services."""
 
     async def handle_write_registers(call: ServiceCall) -> None:
-        coordinator = _get_coordinator(hass, call)
+        entry_data = _get_entry_data(hass, call)
+        coordinator: DuracellShadowCoordinator = entry_data["shadow"]
         registers: dict[str, str] = call.data[ATTR_REGISTERS]
+        description = "write_registers registers " + ", ".join(
+            f"{register}={value}" for register, value in sorted(registers.items())
+        )
 
-        known = coordinator.data or {}
-        if not known:
-            raise ServiceValidationError(
-                "The inverter settings have not been loaded yet; try again shortly"
-            )
-        unknown = sorted(register for register in registers if register not in known)
-        if unknown:
-            raise ServiceValidationError(
-                f"Unknown register(s) for this inverter: {', '.join(unknown)}"
-            )
-        # force=True: an explicit service call is always sent, even if the
-        # cached value happens to match.
-        await coordinator.async_write_now(registers, force=True)
+        try:
+            known = coordinator.data or {}
+            if not known:
+                raise ServiceValidationError(
+                    "The inverter settings have not been loaded yet; try again shortly"
+                )
+            unknown = sorted(register for register in registers if register not in known)
+            if unknown:
+                raise ServiceValidationError(
+                    f"Unknown register(s) for this inverter: {', '.join(unknown)}"
+                )
+            # force=True: an explicit service call is always sent, even if the
+            # cached value happens to match.
+            sent = await coordinator.async_write_now(registers, force=True)
+        except ServiceValidationError as err:
+            _log_activity(hass, entry_data, call, f"{description} - rejected: {err}", changed=True)
+            raise
+        except HomeAssistantError as err:
+            _log_activity(hass, entry_data, call, f"{description} - FAILED: {err}", changed=True)
+            raise
+
+        changed = any(register in sent for register in registers)
+        outcome = "applied" if changed else "no change needed (already set)"
+        _log_activity(hass, entry_data, call, f"{description} - {outcome}", changed=changed)
 
     async def handle_set_schedule_slot(call: ServiceCall) -> dict[str, Any]:
         entry_data = _get_entry_data(hass, call)
         coordinator: DuracellShadowCoordinator = entry_data["shadow"]
+        description = f"set_schedule_slot {describe_slot_request(call.data)}"
 
-        data = dict(call.data)
-        ignore_hold = data.pop(ATTR_IGNORE_HOLD_CHARGE, True)
-        if not build_slot_registers(data):
-            raise ServiceValidationError("Provide at least one field to change")
-
-        soc = _current_soc(entry_data["data"])
         ignored: list[str] = []
-        if ignore_hold and is_hold_charge(data, soc):
-            ignored = [attr for attr in CHARGE_FIELDS if attr in data]
-            for attr in ignored:
-                del data[attr]
-            # Switching grid charging ON belongs to the ignored charge; switching
-            # it OFF is always safe, so that is still passed through.
-            if data.get(ATTR_CHARGE_BY_GRID):
-                del data[ATTR_CHARGE_BY_GRID]
-                ignored.append(ATTR_CHARGE_BY_GRID)
-            coordinator.client.log(
-                "Ignoring hold charge for slot %s: end SOC %s%% is below the battery's "
-                "current %s%%; not writing %s",
-                data[ATTR_SLOT],
-                call.data[ATTR_CHARGE_END_SOC],
-                soc,
-                ignored,
-            )
+        soc: float | None = None
+        try:
+            data = dict(call.data)
+            ignore_hold = data.pop(ATTR_IGNORE_HOLD_CHARGE, True)
+            if not build_slot_registers(data):
+                raise ServiceValidationError("Provide at least one field to change")
 
-        values = build_slot_registers(data)
-        if values:
+            soc = _current_soc(entry_data["data"])
+            if ignore_hold and is_hold_charge(data, soc):
+                ignored = [attr for attr in CHARGE_FIELDS if attr in data]
+                for attr in ignored:
+                    del data[attr]
+                # Switching grid charging ON belongs to the ignored charge; switching
+                # it OFF is always safe, so that is still passed through.
+                if data.get(ATTR_CHARGE_BY_GRID):
+                    del data[ATTR_CHARGE_BY_GRID]
+                    ignored.append(ATTR_CHARGE_BY_GRID)
+                coordinator.client.log(
+                    "Ignoring hold charge for slot %s: end SOC %s%% is below the battery's "
+                    "current %s%%; not writing %s",
+                    data[ATTR_SLOT],
+                    call.data[ATTR_CHARGE_END_SOC],
+                    soc,
+                    ignored,
+                )
+
+            values = build_slot_registers(data)
             # Desired-state semantics: fields that already match the inverter are
             # skipped, so calling this every cycle with unchanged values does not
             # trigger a needless write.
-            await coordinator.async_write_now(values)
+            sent = await coordinator.async_write_now(values) if values else {}
+        except ServiceValidationError as err:
+            _log_activity(hass, entry_data, call, f"{description} - rejected: {err}", changed=True)
+            raise
+        except HomeAssistantError as err:
+            _log_activity(hass, entry_data, call, f"{description} - FAILED: {err}", changed=True)
+            raise
 
-        return {"written_registers": values, "ignored_fields": ignored, "battery_soc": soc}
+        changed = any(register in sent for register in values)
+        if ignored:
+            outcome = (
+                f"hold charge ignored (end SOC {call.data[ATTR_CHARGE_END_SOC]}% is "
+                f"below the battery's {soc:g}%)"
+            )
+            if values:
+                outcome += "; other fields " + ("applied" if changed else "already set")
+        else:
+            outcome = "applied" if changed else "no change needed (already set)"
+        _log_activity(hass, entry_data, call, f"{description} - {outcome}", changed=changed)
+
+        return {
+            "written_registers": values,
+            "ignored_fields": ignored,
+            "battery_soc": soc,
+            "changed": changed,
+        }
 
     hass.services.async_register(
         DOMAIN, SERVICE_WRITE_REGISTERS, handle_write_registers, schema=WRITE_REGISTERS_SCHEMA

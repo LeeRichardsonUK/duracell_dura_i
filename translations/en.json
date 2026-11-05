@@ -23,8 +23,9 @@
     "step": {
       "init": {
         "title": "Duracell Dura-i options",
-        "description": "Log every call this integration makes to the Duracell web interface. Credentials and other private values (authorization, cookie, sign, GoodsID, MemberAutoID, serial numbers, SSIDs, addresses, coordinates) are blanked out. Entries are written at INFO level to the logger custom_components.duracell_dura_i.api, so look in the full/raw log rather than the error list.",
+        "description": "Activity: which service calls (set schedule slot, write registers) are recorded in Home Assistant's Activity pane. Web API call logging: log every call this integration makes to the Duracell web interface, with credentials and other private values (authorization, cookie, sign, GoodsID, MemberAutoID, serial numbers, SSIDs, addresses, coordinates) blanked out. API log entries are written at INFO level to the logger custom_components.duracell_dura_i.api, so look in the full/raw log rather than the error list.",
         "data": {
+          "activity_log_mode": "Activity pane entries for service calls",
           "api_log_mode": "Web API call logging"
         }
       }
@@ -36,6 +37,13 @@
         "off": "Off",
         "summary": "Summary - one line per call",
         "detailed": "Detailed - redacted request and response bodies"
+      }
+    },
+    "activity_log_mode": {
+      "options": {
+        "all": "All service calls (including ones that change nothing)",
+        "changes": "Only calls that change something, fail or are rejected",
+        "off": "Off"
       }
     }
   },

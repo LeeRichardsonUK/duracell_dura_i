@@ -16,6 +16,9 @@ from homeassistant.helpers.selector import (
 
 from .api import DuracellApiClient, DuracellApiError
 from .const import (
+    ACTIVITY_ALL,
+    ACTIVITY_MODES,
+    CONF_ACTIVITY_LOG_MODE,
     CONF_API_LOG_MODE,
     CONF_AUTHORIZATION,
     CONF_GOODS_ID,
@@ -80,7 +83,7 @@ class DuracellEnergyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class DuracellEnergyOptionsFlow(config_entries.OptionsFlow):
-    """Options: web API call logging (self.config_entry is provided by HA)."""
+    """Options: Activity-pane entries and web API call logging (self.config_entry is provided by HA)."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -88,16 +91,29 @@ class DuracellEnergyOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        current = self.config_entry.options.get(CONF_API_LOG_MODE, LOG_OFF)
+        options = self.config_entry.options
         schema = vol.Schema(
             {
-                vol.Required(CONF_API_LOG_MODE, default=current): SelectSelector(
+                vol.Required(
+                    CONF_ACTIVITY_LOG_MODE,
+                    default=options.get(CONF_ACTIVITY_LOG_MODE, ACTIVITY_ALL),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=ACTIVITY_MODES,
+                        translation_key=CONF_ACTIVITY_LOG_MODE,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required(
+                    CONF_API_LOG_MODE,
+                    default=options.get(CONF_API_LOG_MODE, LOG_OFF),
+                ): SelectSelector(
                     SelectSelectorConfig(
                         options=LOG_MODES,
                         translation_key=CONF_API_LOG_MODE,
                         mode=SelectSelectorMode.DROPDOWN,
                     )
-                )
+                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

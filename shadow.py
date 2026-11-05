@@ -171,20 +171,30 @@ class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
 
     # ------------------------------------------------------------------ writing
 
-    async def async_flush(self) -> None:
-        """Send everything buffered right now and wait until the inverter applied it."""
+    async def async_flush(self) -> dict[str, str]:
+        """Send everything buffered right now and wait until the inverter applied it.
+
+        Returns the registers that were actually sent ({} if nothing needed sending).
+        """
         self._cancel_flush_timer()
-        await self._async_flush()
+        return await self._async_flush()
 
-    async def async_write_now(self, values: dict[str, str], *, force: bool = False) -> None:
-        """Merge ``values`` into the buffer, send immediately, and wait for the result."""
+    async def async_write_now(
+        self, values: dict[str, str], *, force: bool = False
+    ) -> dict[str, str]:
+        """Merge ``values`` into the buffer, send immediately, and wait for the result.
+
+        Returns the registers actually sent. That can include other buffered
+        changes that were waiting, and omits any of ``values`` that already
+        matched the inverter (unless ``force``).
+        """
         self.async_queue_write(values, force=force)
-        await self.async_flush()
+        return await self.async_flush()
 
-    async def _async_flush(self) -> None:
+    async def _async_flush(self) -> dict[str, str]:
         async with self._write_lock:
             if not self._pending:
-                return
+                return {}
             batch, self._pending = self._pending, {}
             self._first_pending_at = None
             self._inflight = batch
@@ -207,6 +217,7 @@ class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
                 else:
                     # Failed: drop the optimistic values so entities show reality.
                     self.async_update_listeners()
+            return batch
 
     async def _async_apply(self, batch: dict[str, str]) -> None:
         payload_values = dict(batch)

@@ -18,6 +18,13 @@ LOG_DETAILED = "detailed"
 LOG_MODES = [LOG_OFF, LOG_SUMMARY, LOG_DETAILED]
 LOG_BODY_MAX_CHARS = 6000  # truncate very large request/response bodies in logs
 
+# Activity pane (logbook) entries for service calls
+CONF_ACTIVITY_LOG_MODE = "activity_log_mode"
+ACTIVITY_ALL = "all"  # every service call, including ones that changed nothing
+ACTIVITY_CHANGES = "changes"  # only calls that wrote something, or failed / were rejected
+ACTIVITY_OFF = "off"
+ACTIVITY_MODES = [ACTIVITY_ALL, ACTIVITY_CHANGES, ACTIVITY_OFF]
+
 # Telemetry poll interval. Deliberately fixed - not exposed in any UI.
 TELEMETRY_SCAN_INTERVAL = 60  # seconds
 

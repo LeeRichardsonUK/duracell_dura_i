@@ -133,6 +133,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "data": data_coordinator,
         "shadow": shadow_coordinator,
+        "entry": entry,  # services read the live options from it
     }
 
     _async_migrate_entity_ids(hass, entry)
