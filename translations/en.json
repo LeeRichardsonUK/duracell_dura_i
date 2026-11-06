@@ -13,7 +13,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Could not connect to the Duracell API with the supplied values."
+      "cannot_connect": "Could not connect to the Duracell API with the supplied values.",
+      "missing_value": "All four values are required."
     },
     "abort": {
       "already_configured": "This inverter is already configured."
@@ -22,13 +23,22 @@
   "options": {
     "step": {
       "init": {
-        "title": "Duracell Dura-i options",
-        "description": "Activity: which service calls (set schedule slot, write registers) are recorded in Home Assistant's Activity pane. Web API call logging: log every call this integration makes to the Duracell web interface, with credentials and other private values (authorization, cookie, sign, GoodsID, MemberAutoID, serial numbers, SSIDs, addresses, coordinates) blanked out. API log entries are written at INFO level to the logger custom_components.duracell_dura_i.api, so look in the full/raw log rather than the error list.",
+        "title": "Duracell Dura-i settings",
+        "description": "Connection: if the portal changes your authorization or sign value, paste the new one here. The values are checked against the Duracell service before they are saved, and the integration reloads by itself when they change.\n\nActivity: which service calls (set schedule slot, write registers) are recorded in Home Assistant's Activity pane.\n\nWeb API call logging: log every call this integration makes to the Duracell web interface, with credentials and other private values blanked out. Entries are written at INFO level to the logger custom_components.duracell_dura_i.api, so look in the full/raw log rather than the error list.",
         "data": {
+          "authorization": "Authorization header value",
+          "sign": "Sign",
+          "goods_id": "GoodsID",
+          "member_id": "MemberAutoID",
           "activity_log_mode": "Activity pane entries for service calls",
           "api_log_mode": "Web API call logging"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the Duracell API with the supplied values. Nothing was changed.",
+      "already_configured": "Another Duracell Dura-i entry already uses that GoodsID.",
+      "missing_value": "All four connection values are required."
     }
   },
   "selector": {
