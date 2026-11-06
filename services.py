@@ -28,7 +28,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, cal
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .activity import async_log_activity
+from .activity import anchor_entity_id, async_log_activity
 from .const import (
     ACTIVITY_ALL,
     ACTIVITY_CHANGES,
@@ -258,7 +258,13 @@ def _log_activity(
     mode = entry.options.get(CONF_ACTIVITY_LOG_MODE, ACTIVITY_ALL) if entry else ACTIVITY_ALL
     if mode == ACTIVITY_OFF or (mode == ACTIVITY_CHANGES and not changed):
         return
-    async_log_activity(hass, message, context=call.context)
+    entity_id = anchor_entity_id(hass)
+    # Visible in the API call log too (when that is on), to confirm entries are
+    # being created even if the Activity pane is filtered or not showing them.
+    entry_data["shadow"].client.log(
+        "Activity pane entry (attached to %s): %s", entity_id or "no entity", message
+    )
+    async_log_activity(hass, message, entity_id=entity_id, context=call.context)
 
 
 @callback
