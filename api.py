@@ -68,6 +68,16 @@ class DuracellApiError(HomeAssistantError):
     """Raised when a call to the Duracell web API fails."""
 
 
+class DuracellAuthError(DuracellApiError):
+    """The service refused the credentials (HTTP 401 / 403)."""
+
+
+# Fields every real telemetry reply carries. A reply with none of them - for
+# example an error payload returned with HTTP 200 after the credentials changed -
+# is not inverter data and must not be mistaken for a successful poll.
+TELEMETRY_KEYS = ("SOC", "TotalDCpower", "ETotal", "EToday")
+
+
 def _compact(obj: Any) -> str:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str)
 
@@ -185,7 +195,8 @@ class DuracellApiClient:
             )
 
         if error is not None:
-            raise DuracellApiError(
+            error_class = DuracellAuthError if status in (401, 403) else DuracellApiError
+            raise error_class(
                 f"{name} failed: {str(error) or type(error).__name__}"
             ) from error
         return data
@@ -215,6 +226,11 @@ class DuracellApiClient:
         )
         if not isinstance(data, dict):
             raise DuracellApiError("InverterDetailInfoNewone returned an unexpected format")
+        if not any(key in data for key in TELEMETRY_KEYS):
+            fields = ", ".join(sorted(str(key) for key in data)[:10]) or "none"
+            raise DuracellApiError(
+                f"InverterDetailInfoNewone returned no inverter data (response fields: {fields})"
+            )
         return data
 
     async def async_get_shadow(self) -> dict[str, str]:

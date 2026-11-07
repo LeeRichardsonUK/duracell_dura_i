@@ -27,6 +27,7 @@ from .const import (
     SHADOW_STATUS_TIMEOUT,
     TELEMETRY_SCAN_INTERVAL,
 )
+from .issues import async_record_failure, async_record_success, async_remove_issues
 from .services import async_register_services
 from .shadow import DuracellShadowCoordinator
 
@@ -61,9 +62,14 @@ class DuracellEnergyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            return await self.client.async_get_telemetry()
+            data = await self.client.async_get_telemetry()
         except DuracellApiError as err:
+            # After a few failures in a row this puts a message in Settings ->
+            # System -> Repairs (bad credentials get their own, more specific one).
+            async_record_failure(self.hass, self.config_entry, err)
             raise UpdateFailed(str(err)) from err
+        async_record_success(self.hass, self.config_entry)
+        return data
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -182,6 +188,11 @@ def _describe_caller(skip: int = 2) -> str:
             names.append(f"{module.removesuffix('.py')}:{frame.f_code.co_name}")
         frame = frame.f_back
     return " <- ".join(names) or "unknown"
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """The user deleted the integration: clear its repair messages."""
+    async_remove_issues(hass, entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

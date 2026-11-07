@@ -130,5 +130,15 @@
         }
       }
     }
+  },
+  "issues": {
+    "credentials_invalid": {
+      "title": "Duracell Dura-i: sign-in details rejected",
+      "description": "The Duracell service is refusing the Authorization / Sign values this integration uses, so no data can be read from or written to your inverter. They have probably been changed on the Duracell side.\n\n**To fix it:**\n\n1. Get the new values from the Duracell portal, the same way you did when you set the integration up.\n2. Go to [Settings > Devices & services](https://my.home-assistant.io/redirect/integrations), select **Duracell Dura-i** and then **Configure**.\n3. Paste the new Authorization, Sign, GoodsID and MemberAutoID values and submit.\n\nThe values are checked before they are saved, the integration reloads by itself, and this message disappears as soon as data is flowing again.\n\nLast error: `{error}`"
+    },
+    "connection_lost": {
+      "title": "Duracell Dura-i: can't get data from the Duracell service",
+      "description": "No usable data has been received from the Duracell service for several minutes.\n\nLast error: `{error}`\n\nThis is usually a temporary problem with your internet connection or the Duracell service, and this message disappears by itself once data is flowing again.\n\nIf it keeps happening, your Authorization or Sign value may have changed. Go to [Settings > Devices & services](https://my.home-assistant.io/redirect/integrations), select **Duracell Dura-i** and then **Configure**, and update the values."
+    }
   }
 }
