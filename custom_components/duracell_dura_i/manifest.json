@@ -1,6 +1,9 @@
 {
   "domain": "duracell_dura_i",
   "name": "Duracell Dura-i",
+  "categories": [
+    "energy.solar_batteries"
+  ]
   "codeowners": [
     "@LeeRichardsonUK"
   ],
