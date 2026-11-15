@@ -1,3 +1,4 @@
+[![Validate](https://github.com/LeeRichardsonUK/duracell_dura_i/actions/workflows/validate.yaml/badge.svg)](https://github.com/LeeRichardsonUK/duracell_dura_i/actions/workflows/validate.yaml)
 # Introduction
 This is a [Home Assistant](https://www.home-assistant.io/) integration for a [Duracell Dura-i Inverter](https://duracellenergy.com/en/products/dura-i-hybrid-inverter/) via their https://monitoring.duracellenergy.com website.
 Provides access to most of the inverter's sensors and allows changing of charge and discharge slots. I created it to allow [Predbat](https://github.com/springfall2008/batpred) control over my inverter without requiring any extra hardware.
