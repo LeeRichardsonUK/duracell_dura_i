@@ -2,21 +2,23 @@
 This is a [Home Assistant](https://www.home-assistant.io/) integration for a [Duracell Dura-i Inverter](https://duracellenergy.com/en/products/dura-i-hybrid-inverter/) via their https://monitoring.duracellenergy.com website.
 Provides access to most of the inverter's sensors and allows changing of charge and discharge slots. I created it to allow [Predbat](https://github.com/springfall2008/batpred) control over my inverter without requiring any extra hardware.
 
+<!-- ha-marketplace:exclude-start -->
 ## How to install
 There are multiple ways of installing the integration. Once you've installed it, you'll need to [setup your account](#how-to-setup) before the integration can be used.
 
-### HACS
+### Marketplace
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
 
-This integration can be installed directly via HACS. To install:
+This integration can be installed directly via Marketplace. To install:
 
-* [Add the repository](https://my.home-assistant.io/redirect/hacs_repository/?owner=LeeRichardsonUK&repository=duracell_dura_i&category=integration) to your HACS installation
+* [Add the repository](https://my.home-assistant.io/redirect/hacs_repository/?owner=LeeRichardsonUK&repository=duracell_dura_i&category=integration) to your Marketplace installation
 * Click `Download`
 
 ### Manual
 You should take the latest [published release](https://github.com/LeeRichardsonUK/duracell_dura_i/releases). The current state of `develop` will be in flux and therefore possibly subject to change.
 
 To install, place the contents of `custom_components` into the `<config directory>/custom_components` folder of your Home Assistant installation. Once installed, don't forget to restart your home assistant instance for the integration to be picked up.
+<!-- ha-marketplace:exclude-end -->
 
 ## How to setup
 ### Create an acccount on https://monitoring.duracellenergy.com/
