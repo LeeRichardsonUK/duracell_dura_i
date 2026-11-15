@@ -118,7 +118,7 @@
     },
     "write_registers": {
       "name": "Write registers",
-      "description": "Advanced: write raw register values in a single call, e.g. {\"2102\": 5918, \"2103\": 1310}. Registers must already exist in the inverter's settings. Always sent, even if the value looks unchanged.",
+      "description": "Advanced: write raw register values in a single call, e.g. {2102: 5918, 2103: 1310}. Registers must already exist in the inverter's settings. Always sent, even if the value looks unchanged.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",

@@ -1,6 +1,10 @@
 {
+  "domain": "duracell_dura_i",
   "name": "Duracell Dura-i",
-  "domains": ["duracell_dura_i"],
+  "codeowners": ["@LeeRichardsonUK"],
+  "config_flow": true,
   "documentation": "https://github.com/LeeRichardsonUK/duracell_dura_i",
+  "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/LeeRichardsonUK/duracell_dura_i/issues",
+  "version": "1.0.0"
 }
