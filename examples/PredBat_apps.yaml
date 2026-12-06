@@ -1,0 +1,915 @@
+pred_bat:
+  module: predbat
+  class: PredBat
+
+  # Sets the prefix for all created entities in HA - only change if you want to run more than once instance
+  prefix: predbat
+
+  # Timezone to work in
+  timezone: Europe/London
+
+  # Currency, symbol for main currency and second symbol for 1/100s e.g. $ c, £ p or € c
+  currency_symbols:
+  - '£'
+  - 'p'
+
+  # Number of threads to use in plan calculation
+  # Can be auto for automatic, 0 for off or values 1-N for a fixed number
+  threads: auto
+
+  # If you are using Predbat outside of HA then set the HA URL and Key (long lived access token here)
+  ha_url: 'http://docker-pc:8123'
+  ha_key: !secret ha_key
+  
+  # Enable ML load prediction
+  load_ml_enable: true
+  temperature_enable: true
+  # Use the output data in Predbat (can be false to explore the use without using the data)
+  load_ml_source: true
+  # Optional: Maximum days of historical data to fetch from HA on each poll (default: 28)
+  # load_ml_max_days_history: 28
+  # Optional: Number of days of history to accumulate in the on-disk database (default: 90)
+  load_ml_database_days: 365
+  # Optional: Retrain once a day instead of every 2 hours
+  load_ml_retrain_interval_hours: 1  
+
+  # Set to auto-match with a GivEnergy serial number, but you can override the serial or the sensor names
+  # if it doesn't work or if you have more than one inverter you will need to list both
+  # geserial: 're:sensor.givtcp_(.+)_soc_kwh'
+  # geserial2: 're:sensor.givtcp2_(.+)_soc_kwh'
+
+  # Sets the maximum period of zero load before the gap is filled, default 30 minutes
+  # To disable set it to 1440
+  load_filter_threshold: 30
+
+  inverter_type: Duracell_Dura_i
+  inverter:
+    name: "Duracell_Dura_i"
+    has_rest_api: false
+    has_mqtt_api: false
+    has_service_api: true
+    output_charge_control: "power"
+    charge_control_immediate: false
+    current_dp: 1
+    charge_discharge_with_rate: false
+    has_charge_enable_time: false
+    has_discharge_enable_time: false
+    has_target_soc: true
+    # predbat doesn't support the seperate charge and discharge rates on the duracell inverter and the inverter starts importing from
+    # the grid when discharge target soc is reached (which is worse than not having a target) 
+    target_soc_used_for_discharge: false
+    has_reserve_soc: false
+    has_timed_pause: false
+    time_button_press: false
+    support_charge_freeze: true
+    support_discharge_freeze: false
+    has_ge_inverter_mode: false
+    has_fox_inverter_mode: false
+    has_idle_time: false
+    has_time_window: false
+    charge_time_format: "HH:MM:SS"
+    charge_time_entity_is_option: true
+    can_span_midnight: true
+    clock_time_format: "%Y-%m-%d %H:%M:%S"
+    num_load_entities: 1
+    soc_units: "%"
+    write_and_poll_sleep: 2
+    
+  charge_start_service:
+    - service: duracell_dura_i.set_schedule_slot
+      slot: 3
+      charge_start: "{charge_start_time}"
+      charge_end: "{charge_end_time}"
+      discharge_start: "00:00:00"
+      discharge_end: "00:00:00"
+      charge_power: "{power}"
+      charge_end_soc: "{target_soc}"
+      charge_by_grid: true
+  charge_freeze_service:
+    - service: duracell_dura_i.set_schedule_slot
+      slot: 3
+      charge_start: "{charge_start_time}"
+      charge_end: "{charge_end_time}"
+      discharge_start: "00:00:00"
+      discharge_end: "00:00:00"
+      charge_power: "0"
+      charge_end_soc: "100"
+      charge_by_grid: true
+  charge_stop_service:
+    - service: duracell_dura_i.set_schedule_slot
+      slot: 3
+      charge_start: "00:00:00"
+      charge_end: "00:00:00"
+      discharge_start: "00:00:00"
+      discharge_end: "00:00:00"
+  discharge_start_service:
+    - service: duracell_dura_i.set_schedule_slot
+      slot: 3
+      charge_start: "00:00:00"
+      charge_end: "00:00:00"
+      discharge_start: "{discharge_start_time}"
+      discharge_end: "{discharge_end_time}"
+      discharge_power: "{power}"
+      discharge_end_soc: "0"
+
+  #
+  # Energy today (not power) sensors, more than one can be specified and they will be summed up automatically
+  #
+  # For two inverters the load today would normally be the master load sensor only (to cover the entire house)
+  # If you have three phase and one inverter per phase then you would need three load sensors
+  #
+  # For pv_today if you have multiple solar inverter inputs then you should include one entry for each inverter
+  #
+  load_today:
+  - sensor.duracell_load_energy_today
+  import_today:
+  - sensor.duracell_import_energy_today
+  export_today:
+  - sensor.duracell_export_energy_today
+  pv_today:
+  - sensor.duracell_solar_energy_today
+
+  # Load forecast can be used to add to the historical load data (heat-pump)
+  # To link to Predheat
+  # Data must be in the format of 'last_updated' timestamp and 'energy' for incrementing kWh
+  #load_forecast:
+  #  - predheat.heat_energy$external
+  #
+  # If you enable ge_cloud_data then the load/import and export data will be fetches from the GE cloud instead of from GivTCP sensors
+  # this is usually less efficient and of course prone to internet downtime, but could be useful if you lost your GivTCP data
+  # Set the serial to the inverter serial to pull the data from and the key to your API key
+  # When this is set load_today, import_today and export_today are not used
+  #
+  #ge_cloud_data: False
+  #ge_cloud_serial: '{geserial}'
+  #ge_cloud_key: !secret ge_cloud_key
+
+  # Fox direct cloud interface
+  #fox_key: !secret fox_key
+  #fox_automatic: True
+
+  #
+  # Controls/status - must by 1 per inverter
+  #
+  num_inverters: 1
+  #
+  # Run balance inverters every N seconds (0=disabled) - only for multi-inverter
+  balance_inverters_seconds: 0
+  #
+  # When set use the REST API rather than HA entity for control, should be more reliable/faster to control
+  # Set one per inverter
+  # If using Docker then change homeassistant.local to the Docker IP address
+  #givtcp_rest:
+  #  - 'http://homeassistant.local:6345'
+  #  - 'http://homeassistant.local:6346'
+
+  # When enabled automatic restart will restart the app if communication fails
+  # Example below is auto-restart for GivTCP app itself
+  #auto_restart:
+  #  - shell: 'rm -rf /homeassistant/GivTCP/*.pkl'
+  #  - service: hassio/addon_restart
+  #    addon: 533ea71a_givtcp
+  #
+  #  Example on how to restart the inverter via GivTCP
+  #  - service: button.press
+  #    entity_id: button.givtcp_{geserial}_reboot_invertor
+
+  # If not using REST then instead set the Control here (one for each inverter)
+  # You should keep this section even when using REST as a fallback if it fails and for charge curve calculations
+  charge_rate: # the rate to charge the battery at (set by predbat)
+  - input_number.duracell_charge_rate
+  discharge_rate: # the rate to discharge the battery at (set by predbat)
+  - input_number.duracell_discharge_rate
+  battery_power:
+  - sensor.duracell_battery_output
+  pv_power:
+  - sensor.duracell_solar_power
+  load_power:
+  - sensor.duracell_load_power
+  grid_power:
+  - sensor.duracell_grid_power
+  grid_power_invert:
+  - true
+  soc_percent:
+  - sensor.duracell_battery_charge
+#  soc_kw:
+#    - sensor.givtcp_{geserial}_soc_kwh
+#    - sensor.givtcp2_{geserial2}_soc_kwh
+  soc_max:
+  - 10.24   # 5.12 * 2
+#  reserve:
+#    - number.givtcp_{geserial}_battery_power_reserve
+#    - number.givtcp2_{geserial2}_battery_power_reserve
+#  inverter_mode:
+#    - select.givtcp_{geserial}_mode
+#    - select.givtcp2_{geserial2}_mode
+#  inverter_time:
+#    - sensor.givtcp_{geserial}_invertor_time
+#    - sensor.givtcp2_{geserial2}_invertor_time
+  battery_min_soc:
+  - 15
+  charge_start_time:
+  - input_datetime.duracell_charge_start_time
+#  - time.back_garden_duracell_dura_i_schedule_2_charge_start
+#    - select.givtcp2_{geserial2}_charge_start_time_slot_1
+  charge_end_time:
+  - input_datetime.duracell_charge_end_time
+#  - time.back_garden_duracell_dura_i_schedule_2_charge_end
+#    - select.givtcp2_{geserial2}_charge_end_time_slot_1
+  charge_limit:
+  - input_number.duracell_charge_limit
+#    - number.givtcp2_{geserial2}_target_soc
+#  charge_limit_enable:
+#    - switch.givtcp_{geserial}_enable_charge_target
+#    - switch.givtcp2_{geserial2}_enable_charge_target
+#  scheduled_charge_enable:
+#    - switch.givtcp_{geserial}_enable_charge_schedule
+#    - switch.givtcp2_{geserial2}_enable_charge_schedule
+#  scheduled_discharge_enable:
+#    - switch.givtcp_{geserial}_enable_discharge_schedule
+#    - switch.givtcp2_{geserial2}_enable_discharge_schedule
+  discharge_start_time:
+  - input_datetime.duracell_discharge_start_time
+#    - select.givtcp2_{geserial2}_discharge_start_time_slot_1
+  discharge_end_time:
+  - input_datetime.duracell_discharge_end_time
+#    - select.givtcp2_{geserial2}_discharge_end_time_slot_1
+# predbat doesn't support the seperate charge and discharge rates on the duracell inverter and the inverter starts importing from
+# the grid when discharge target soc is reached (which is worse than not having a target) 
+#  discharge_limit:
+#    - number.duracell_dura_i_duracell_schedule_2_discharge_end_soc
+
+  # Pause mode is not supported by all firmware's and will be ignored if not present
+#  pause_mode:
+#   - select.givtcp_{geserial}_battery_pause_mode
+#   - select.givtcp_{geserial2}_battery_pause_mode
+
+  # Not all firmwares support pause start/end time, delete these if not supported
+  # to avoid spurious writes/warnings
+#  pause_start_time:
+#   - select.givtcp_{geserial}_battery_pause_start_time_slot
+#   - select.givtcp2_{geserial2}_battery_pause_start_time_slot
+#  pause_end_time:
+#   - select.givtcp_{geserial}_battery_pause_end_time_slot
+#   - select.givtcp2_{geserial2}_battery_pause_end_time_slot
+
+  # Only gen3 supports discharge target SoC, will be ignored if not present
+#  discharge_target_soc:
+#    - number.givtcp_{geserial}_discharge_target_soc_1
+#    - number.givtcp2_{geserial2}_discharge_target_soc_1
+
+  # Battery temperature sensor per inverter, used outside REST mode to get current temperature
+  #
+  battery_temperature:
+  - sensor.duracell_bms_temperature
+
+  # Battery temperature history, only one for modelling, used to predict future temperature
+  #
+  battery_temperature_history: sensor.duracell_bms_temperature
+
+  # Battery temperature charge adjustment curve
+  # Specific in C which is a multiple of the battery capacity
+  # e.g. 0.33 C is 33% of the battery capacity
+  # values unspecified will be assumed to be 1.0 hence rate is capped by max charge rate
+  battery_temperature_charge_curve:
+    # I've seen 26C and the charge power wiggles up and down some but it doesn't seem to be related to temperature
+    # I have seen it above this without any slowdown
+    # I've never seen it go below this
+    -2: 0.86
+
+  # Inverter max AC limit (one per inverter). E.g for a 3.6kw inverter set to 3600
+  # If you have a second inverter for PV only please add the two values together
+  inverter_limit: 6000
+#  inverter_limit_charge: 6400
+#  inverter_limit_discharge: 5400
+#  inverter_limit_charge_dc: 6400
+#  export_limit: 6400
+#  pv_ac_limit: 6400
+#  battery_rate_raw: 6400
+  battery_rate_max: 6000
+#  battery_rate_max_charge: 6400
+#  battery_rate_max_charge_dc: 6400
+#  battery_rate_max_discharge: 5400
+#  battery_rate_max_export: 6400
+  battery_rate_min: 0
+
+  # Export limit is a software limit set on your inverter that prevents exporting above a given level
+  # When enabled Predbat will model this limit
+  #export_limit:
+  # - 3600
+  # - 3600
+
+  # Some inverters don't turn off when the rate is set to 0, still charge or discharge at around 200w
+  # The value can be set here in watts to model this (doesn't change operation)
+  #inverter_battery_rate_min:
+  #  - 200
+
+  # Workaround to limit the maximum reserve setting, some inverters won't allow 100% to be set
+  # Comment out if your inverter allows 100%
+  #inverter_reserve_max : 98
+
+  # Some batteries tail off their charge rate at high soc%
+  # enter the charging curve here as a % of the max charge rate for each soc percentage.
+  # the default is 1.0 (full power)
+  # The example below is from GE 9.5kwh battery with latest firmware and gen1 inverter
+  #
+  # Predbat can compute this curve automatically if you have enough data, restart the app and look in the logfile for the data
+  # once set here Predbat will no longer re-compute the curve.
+  # Can also be set to 'auto' to just use the calculation curve, not recommended if you are using low power charging mode.
+  battery_charge_power_curve:
+    100: 0.05
+    99: 0.05
+    98: 0.33
+    97: 0.33
+    96: 0.33
+    95: 0.33
+    94: 0.33
+    93: 0.33
+    92: 0.66
+  # battery_charge_power_curve:
+  #  89 : 0.66
+  #  90 : 0.68
+  #  91 : 0.68
+  #  92 : 0.62
+  #  93 : 0.62
+  #  94 : 0.62
+  #  95 : 0.62
+  #  96 : 0.39
+  #  97 : 0.39
+  #  98 : 0.39
+  #  99 : 0.05
+  #  100 : 0.05
+  battery_discharge_power_curve:
+    21: 1.0
+
+  # Inverter clock skew in minutes, e.g. 1 means it's 1 minute fast and -1 is 1 minute slow
+  # Separate start and end options are applied to the start and end time windows, mostly as you want to start late (not early) and finish early (not late)
+  # Separate discharge skew for discharge windows only
+  inverter_clock_skew_start: 0
+  inverter_clock_skew_end: 0
+  inverter_clock_skew_discharge_start: 0
+  inverter_clock_skew_discharge_end: 0
+
+  # Clock skew adjusts the Appdaemon time
+  # This is the time that Predbat takes actions like starting discharge/charging
+  # Only use this for workarounds if your inverter time is correct but Predbat is somehow wrong (AppDaemon issue)
+  # 1 means add 1 minute to AppDaemon time, -1 takes it away
+  clock_skew: 0
+
+  # Stop it trying to export during the overnight charge slot - doesn't work
+  # predbat_calculate_discharge_oncharge: false
+  # calculate_export_during_charge: off
+  # combine_charge: on
+  # Set the export rate to zero overnight to stop it trying to export
+  # this is a bug workaround. Predbat wants to do its charge/discharge rigmarole at 23:30-00:00 so I tell it the rates are crap to stop it
+  # It doesn't seem to recognise 23:30-00:00 as part of the 23:30-05:30 charge slot
+  # rates_export_override:
+  # - start: "23:30:00"
+  #   end: "00:00:00"
+  #   rate: 0
+
+  # Solcast cloud interface, set this or the local interface below
+  #solcast_host: 'https://api.solcast.com.au/'
+  #solcast_api_key: !secret solcast_api_key
+  #solcast_poll_hours: 8
+
+  # Forecast Solar interface, set this or the local interface below
+  #forecast_solar:
+  #- postcode: 'SW1A 1AA'
+  #  kwp: 4.0
+  #  azimuth: 180
+  #  declination: 10
+  #  api_key: !secret forecast_solar_api_key
+  #  azimuth_zero_south: false  # Set to true if azimuth is already in Forecast.solar/Open-Meteo convention (0=South) rather than Predbat convention (0=North)
+
+  # Set these to match solcast sensor names if not using the cloud interface
+  # The regular expression (re:) makes the solcast bit optional
+  # If these don't match find your own names in Home Assistant
+  pv_forecast_today: re:(sensor.(solcast_|)(pv_forecast_|)forecast_today)
+  pv_forecast_tomorrow: re:(sensor.(solcast_|)(pv_forecast_|)forecast_tomorrow)
+  pv_forecast_d3: re:(sensor.(solcast_|)(pv_forecast_|)forecast_(day_3|d3))
+  pv_forecast_d4: re:(sensor.(solcast_|)(pv_forecast_|)forecast_(day_4|d4))
+
+  # Ohme EV charger cloud direct integration
+  #ohme_login: !secret ohme_login
+  #ohme_password: !secret ohme_password
+  # Register the Ohme charger with Predbat as a car (planned/SoC/energy sensors)
+  #ohme_automatic: True
+  # Let Predbat start and stop the charger according to its own car charging plan.
+  # Requires ohme_automatic, and is ignored when the Intelligent slots come from Ohme
+  #ohme_control: True
+  # Take the Octopus Intelligent car slots from Ohme rather than from Octopus directly.
+  # Leave unset to auto-detect an Intelligent tariff when ohme_automatic is on, or set
+  # it explicitly to True/False to override that decision
+  #ohme_automatic_octopus_intelligent: True
+
+  # car_charging_energy defines a daily incrementing sensor which measures the charge added to your car and resets to zero at midnight
+  # is used for car_charging_hold feature to filter out car charging from the previous load data
+  # Automatically set to detect Wallbox and Zappi, if it doesn't match manually enter your sensor name
+  # Also adjust car_charging_energy_scale if it's not in kwH to fix the units
+  car_charging_energy:
+  - 'sensor.drive_hypervolt_216454919758538711_hypervolt_today_energy'
+  # This should be uncommented when using predheat. It stops loadML learning about heating though so it's an either or
+  # - 'sensor.altherma_heating_today_input_energy'
+  car_charging_planned:
+  - 'binary_sensor.hypervolt_car_plugged'
+  car_charging_planned_response:
+  - 'on'
+  car_charging_now:
+  - 'sensor.hypervolt_charging_readiness'
+  car_charging_now_response:
+  - 'charging'
+
+  # Defines the number of cars modelled by the system, set to 0 for no car
+  num_cars: 1
+
+  car_charging_limit:
+    - 'number.tessie_charge_limit'
+  car_charging_soc:
+    - 'sensor.tessie_battery_level'
+
+# car_charging_planned is set to a sensor which when positive indicates the car will charged in the upcoming low rate slots
+  # This should not be needed if you use Intelligent Octopus slots which will take priority if enabled
+  # The list of possible values is in car_charging_planned_response
+  # Auto matches Zappi and Wallbox, or change it for your own
+  # One entry per car
+#  car_charging_planned:
+#    - 're:(sensor.wallbox_portal_status_description|sensor.myenergi_zappi_[0-9a-z]+_plug_status|sensor.tesla_wall_connector_status)'
+
+#  car_charging_planned_response:
+#    - 'yes'
+#    - 'on'
+#    - 'true'
+#    - 'connected'
+#    - 'ev connected'
+#    - 'charging'
+#    - 'paused'
+#    - 'waiting for car demand'
+#    - 'waiting for ev'
+#    - 'scheduled'
+#    - 'enabled'
+#    - 'latched'
+#    - 'locked'
+#    - 'plugged in'
+#    - 'waiting'
+#    - 'waiting_car'
+
+  # In some cases car planning is difficult (e.g. Ohme with Intelligent doesn't report slots)
+  # The car charging now can be set to a sensor to indicate the car is charging and to plan
+  # for it to charge during this 30 minute slot
+  #car_charging_now:
+  #  - off
+
+  # Positive responses for car_charging_now
+#  car_charging_now_response:
+#    - 'yes'
+#    - 'on'
+#    - 'true'
+#    - 'charging'
+
+  # To make planned car charging more accurate, either using car_charging_planned or the Octopus Energy plugin,
+  # specify your battery size in kwh, charge limit % and current car battery soc % sensors/values.
+  # If you have Intelligent Octopus the battery size and limit will be extracted from the Octopus Energy plugin directly.
+  # Set the car SoC% if you have it to give an accurate forecast of the cars battery levels.
+  # One entry per car if you have multiple cars.
+  #car_charging_battery_size:
+  #  - 75
+  #car_charging_limit:
+  #  - 're:number.tsunami_charge_limit'
+  #car_charging_soc:
+  #  - 're:sensor.tsunami_battery'
+
+  # One per car, when true only one car can charge at once, when False multiple cars can charge at once
+  #car_charging_exclusive:
+  #  - True
+
+  # Octopus Energy direct integration
+  #octopus_api_key: !secret octopus_api_key
+  #octopus_api_account: !secret octopus_api_account
+  #octopus_automatic: True
+
+  # Or if using bottle cap dave Home Assistant Octopus Energy plugin set the entities here
+  # If you have Octopus intelligent, enable the intelligent slot information to add to pricing
+  # Will automatically disable if not found, or comment out to disable fully
+  # When enabled it overrides the 'car_charging_planned' feature and predict the car charging based on the intelligent plan (unless octopus intelligent charging is False)
+  # This matches either the intelligent slot from the Octopus Plugin or from the Intelligent plugin
+  octopus_intelligent_slot: 're:(binary_sensor.octopus_energy([0-9a-z_]+|)_intelligent_dispatching)'
+  octopus_ready_time: 're:((select|time).octopus_energy_([0-9a-z_]+|)_intelligent_target_time)'
+  octopus_charge_limit: 're:(number.octopus_energy([0-9a-z_]+|)_intelligent_charge_target)'
+
+  # Example alternative configuration for Ohme integration release >=v0.6.1
+  #octopus_intelligent_slot: 'binary_sensor.ohme_slot_active'
+  #octopus_ready_time: 'time.ohme_target_time'
+  #octopus_charge_limit: 'number.ohme_target_percent'
+
+  # Set this to False if you use Octopus Intelligent slot for car planning but when on another tariff e.g. Agile
+  #octopus_slot_low_rate: False
+
+  # Carbon Intensity data direct from National grid
+  carbon_postcode: 'PH33 6XL'
+  carbon_automatic: true
+
+  # Or using Home Assistant sensor
+  # None of these work - the carbon intensity sensor has been changed and the built in sensor never worked 
+  # carbon_intensity: 'sensor.electricity_maps_co2_intensity' - doesn't work with predbat
+  # carbon_intensity: 'sensor.carbon_intensity_uk_carbon_intensity_uk_current_index'
+  # carbon_intensity: sensor.carbon_intensity_uk_carbon_intensity_uk_national_index
+
+  # Octopus saving session points to the saving session Sensor in the Octopus plugin, when enabled saving sessions will be at the assumed
+  # Rate is read automatically from the add-in and converted to pence using the conversion rate below (default is 8)
+  octopus_saving_session: 're:(event.octopus_energy([0-9a-z_]+|)_(saving_session_events?|power_down_events))'
+  octopus_saving_session_octopoints_per_penny: 8
+  # Minimum octopoints_per_kwh an available saving session must offer for Predbat to auto-join it (default 0, joins any non-negative reward).
+  octopus_saving_session_min_octopoints_per_kwh: 0
+
+  # Octopus free session points to the free session Sensor in the Octopus plugin
+  # Note: You must enable this event sensor in the Octopus Integration in Home Assistant for it to work
+  octopus_free_session: 'event.octopus_energy_a_d36a7666_octoplus_power_up_events'
+
+  # Alternative scraper from Octopus web site if the above is not working
+  # octopus_free_url: 'http://octopus.energy/free-electricity'
+
+  # Enter your Axle VPP API key if you have signed up to the Axle service in the UK
+  # axle_api_key: !secret axle_api_key
+
+  # Energy rates
+  # Please set one of these three, if multiple are set then Octopus is used first, second rates_import/rates_export and latest basic metric
+
+  # Set import and export entity to point to the Octopus Energy plugin import and export sensors
+  # automatically matches your meter number assuming you have only one (no need to edit the below)
+  # Will be ignored if you don't have the sensor but will error if you do have one and it's incorrect
+  # Note: To get detailed energy rates you need to go in and manually enable the following events in HA
+  #       event.octopus_energy_electricity_xxxxxxxx_previous_day_rates
+  #       event.octopus_energy_electricity_xxxxxxxx_current_day_rates
+  #       event.octopus_energy_electricity_xxxxxxxx_next_day_rates
+  # and if you have export enable:
+  #       event.octopus_energy_electricity_xxxxxxxx_export_previous_day_rates
+  #       event.octopus_energy_electricity_xxxxxxxx_export_current_day_rates
+  #       event.octopus_energy_electricity_xxxxxxxx_export_next_day_rates
+  # Predbat will automatically find the event. entities from the link below to the sensors
+  metric_octopus_import: 're:(sensor.octopus_energy_electricity_[0-9a-z]+_[0-9a-z]+_current_rate)'
+  metric_octopus_export: 're:(sensor.octopus_energy_electricity_[0-9a-z]+_[0-9a-z]+_export_current_rate)'
+
+  # Standing charge in pounds, can be set to a sensor or manually entered (e.g. 0.50 is 50p)
+  # The default below will pick up the standing charge from the Octopus Plugin
+  # The standing charge only impacts the cost graphs and doesn't change the way Predbat plans
+  # If you don't want to show the standing charge then just delete this line or set to zero
+  metric_standing_charge: 're:(sensor.(octopus_energy_|)electricity_[0-9a-z]+_[0-9a-z]+_current_standing_charge)'
+
+  # Energy data service (https://github.com/MTrab/energidataservice)
+  #metric_energidataservice_import: 'sensor.energi_data_service_import'
+  #metric_energidataservice_export: 'sensor.energi_data_service_export'
+
+  # Or set your actual rates across time for import and export
+  # If start/end is missing it's assumed to be a fixed rate
+  # Gaps are filled with zero rate
+  #rates_import:
+  #  -  start: "00:30:00"
+  #     end: "04:30:00"
+  #     rate: 7.5
+  #  -  start: "04:30:00"
+  #     end: "00:30:00"
+  #     rate: 40.0
+  #
+  #rates_export:
+  #  -  rate: 4.2
+
+  # Can be used instead of the plugin to get import rates directly online
+  # Overrides metric_octopus_import and rates_import
+  # rates_import_octopus_url : "https://api.octopus.energy/v1/products/FLUX-IMPORT-23-02-14/electricity-tariffs/E-1R-FLUX-IMPORT-23-02-14-A/standard-unit-rates"
+  # rates_import_octopus_url : "https://api.octopus.energy/v1/products/AGILE-BB-24-10-01/electricity-tariffs/E-1R-AGILE-BB-24-10-01-A/standard-unit-rates/"
+
+  # Overrides metric_octopus_export and rates_export
+  # rates_export_octopus_url: "https://api.octopus.energy/v1/products/FLUX-EXPORT-BB-23-02-14/electricity-tariffs/E-1R-FLUX-EXPORT-BB-23-02-14-A/standard-unit-rates"
+  # rates_export_octopus_url: "https://api.octopus.energy/v1/products/AGILE-OUTGOING-BB-23-02-28/electricity-tariffs/E-1R-AGILE-OUTGOING-BB-23-02-28-A/standard-unit-rates/"
+  # rates_export_octopus_url: "https://api.octopus.energy/v1/products/OUTGOING-FIX-12M-BB-23-02-09/electricity-tariffs/E-1R-OUTGOING-FIX-12M-BB-23-02-09-A/standard-unit-rates/"
+
+  # Import rates can be overridden with rate_import_override
+  # Export rates can be overridden with rate_export_override
+  # Use the same format as above, but a date can be included if it just applies for a set day (e.g. Octopus power ups)
+  # This will override even the Octopus plugin rates if enabled
+  #
+  #rates_import_override:
+  # -  date: '2023-09-10'
+  #    start: '14:00:00'
+  #    end: '14:30:00'
+  #    rate: 112
+  #    load_scaling: 0.8
+
+  # Days previous sets how many days of load history Predbat searches when forecasting your future house load.
+  # By default this uses a weighted-bucket forecast that automatically accounts for day-of-week, holiday mode
+  # and recency (days_previous_auto) - see the documentation for other options, such as picking specific
+  # days/weights instead, or using Load ML.
+  #days_previous:
+  #- 7
+  days_previous_auto: true
+
+  # Number of hours forward to forecast, best left as-is unless you have specific reason
+  # 31 allows calculating until the end of the export price data when the agile price come out at 4pm ish
+  forecast_hours: 31
+
+  # Specify the devices that notifies are sent to, the default is 'notify' which goes to all
+  #notify_devices:
+  #  - mobile_app_treforsiphone12_2
+
+  battery_scaling_auto: false
+  # Battery scaling makes the battery smaller (e.g. 0.9) or bigger than its reported
+  # If you have an 80% DoD battery that falsely reports it's kwh then set it to 0.8 to report the real figures
+  # One per inverter
+  battery_scaling:
+  - 0.85
+
+  # Can be used to scale import and export data, used for workarounds
+  import_export_scaling: 1.0
+
+  # Export triggers:
+  # For each trigger give a name, the minutes of export needed and the energy required in that time
+  # Multiple triggers can be set at once so in total you could use too much energy if all run
+  # Creates an entity called 'binary_sensor.predbat_export_trigger_<name>' which will be turned On when the condition is valid
+  # connect this to your automation to start whatever you want to trigger
+  #
+  # export_triggers:
+  #   - name: 'large'
+  #     minutes: 60
+  #     energy: 1.0
+  #   - name: 'small'
+  #     minutes: 15
+  #     energy: 0.25
+
+  # If you have a sensor that gives the energy consumed by your solar diverter then add it here
+  # this will make the predictions more accurate. It should be an incrementing sensor, it can reset at midnight or not
+  # It's assumed to be in Kwh but scaling can be applied if need be
+  #iboost_energy_today: 'sensor.xxxxx'
+  #iboost_energy_scaling: 1.0
+  # Gas rates for comparison
+  #metric_octopus_gas: 're:(sensor.(octopus_energy_|)gas_[0-9a-z]+_[0-9a-z]+_current_rate)'
+
+  # Nordpool market energy rates
+  #futurerate_url: 'https://dataportal-api.nordpoolgroup.com/api/DayAheadPrices?date=DATE&market=N2EX_DayAhead&deliveryArea=UK&currency=GBP'
+  #futurerate_adjust_import: True
+  #futurerate_adjust_export: False
+  #futurerate_peak_start: "16:00:00"
+  #futurerate_peak_end: "19:00:00"
+  #futurerate_peak_premium_import: 14
+  #futurerate_peak_premium_export: 6.5
+
+  # Tariff comparison feature
+  # Adjust this list to the tariffs you want to compare, include your current tariff also
+  # Octopus region code (https://energy-stats.uk/dno-region-codes-explained/)
+  dno_region: "P"
+  compare_list:
+  - id: 'current'
+    name: 'Current Tariff'
+  #  - id: 'cap_seg'
+  #    name: 'Price cap import/SEG export'
+  #    rates_import:
+  #      - rate: 24.86
+  #    rates_export:
+  #      - rate: 4.1
+  #  - id: 'eon_next_drive'
+  #    name: 'Eon Next Drive import/Fixed export'
+  #    rates_import:
+  #      - rate: 6.7
+  #        start: "00:00:00"
+  #        end: "07:00:00"
+  #      - rate: 24.86
+  #        start: "07:00:00"
+  #        end: "00:00:00"
+  #    rates_export:
+  #      - rate: 16.5
+  - id: 'igo_fixed'
+    name: 'Intelligent GO import/Fixed export'
+    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/INTELLI-VAR-24-10-29/electricity-tariffs/E-1R-INTELLI-VAR-24-10-29-{dno_region}/standard-unit-rates/'
+    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/OUTGOING-VAR-24-10-26/electricity-tariffs/E-1R-OUTGOING-VAR-24-10-26-{dno_region}/standard-unit-rates/'
+  #  - id: 'igo_agile'
+  #    name: 'Intelligent GO import/Agile export'
+  #    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/INTELLI-VAR-24-10-29/electricity-tariffs/E-1R-INTELLI-VAR-24-10-29-{dno_region}/standard-unit-rates/'
+  #    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/AGILE-OUTGOING-19-05-13/electricity-tariffs/E-1R-AGILE-OUTGOING-19-05-13-{dno_region}/standard-unit-rates/'
+  #  - id: 'go_fixed'
+  #    name: 'GO import/Fixed export'
+  #    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/GO-VAR-22-10-14/electricity-tariffs/E-1R-GO-VAR-22-10-14-{dno_region}/standard-unit-rates/'
+  #    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/OUTGOING-VAR-24-10-26/electricity-tariffs/E-1R-OUTGOING-VAR-24-10-26-{dno_region}/standard-unit-rates/'
+  #  - id: 'go_agile'
+  #    name: 'GO import/Agile export'
+  #    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/GO-VAR-22-10-14/electricity-tariffs/E-1R-GO-VAR-22-10-14-{dno_region}/standard-unit-rates/'
+  #    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/AGILE-OUTGOING-19-05-13/electricity-tariffs/E-1R-AGILE-OUTGOING-19-05-13-{dno_region}/standard-unit-rates/'
+  #  - id: 'agile_fixed'
+  #    name: 'Agile import/Fixed export'
+  #    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/AGILE-24-10-01/electricity-tariffs/E-1R-AGILE-24-10-01-{dno_region}/standard-unit-rates/'
+  #    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/OUTGOING-VAR-24-10-26/electricity-tariffs/E-1R-OUTGOING-VAR-24-10-26-{dno_region}/standard-unit-rates/'
+  - id: 'agile_agile'
+    name: 'Agile import/Agile export'
+    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/AGILE-24-10-01/electricity-tariffs/E-1R-AGILE-24-10-01-{dno_region}/standard-unit-rates/'
+    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/AGILE-OUTGOING-19-05-13/electricity-tariffs/E-1R-AGILE-OUTGOING-19-05-13-{dno_region}/standard-unit-rates/'
+  - id: 'flux'
+    name: 'Flux import/Export'
+    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/FLUX-IMPORT-23-02-14/electricity-tariffs/E-1R-FLUX-IMPORT-23-02-14-{dno_region}/standard-unit-rates'
+    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/FLUX-EXPORT-23-02-14/electricity-tariffs/E-1R-FLUX-EXPORT-23-02-14-{dno_region}/standard-unit-rates'
+  - id: 'cosy_fixed'
+    name: 'Cosy import/Fixed export'
+    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/COSY-22-12-08/electricity-tariffs/E-1R-COSY-22-12-08-{dno_region}/standard-unit-rates'
+    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/OUTGOING-VAR-24-10-26/electricity-tariffs/E-1R-OUTGOING-VAR-24-10-26-{dno_region}/standard-unit-rates/'
+  - id: 'cosy_agile'
+    name: 'Cosy import/Agile export'
+    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/COSY-22-12-08/electricity-tariffs/E-1R-COSY-22-12-08-{dno_region}/standard-unit-rates'
+    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/AGILE-OUTGOING-19-05-13/electricity-tariffs/E-1R-AGILE-OUTGOING-19-05-13-{dno_region}/standard-unit-rates/'
+  #  - id: 'snug_fixed'
+  #    name: 'Snug import/Fixed export'
+  #    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/SNUG-24-11-07/electricity-tariffs/E-1R-SNUG-24-11-07-{dno_region}/standard-unit-rates/'
+  #    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/OUTGOING-VAR-24-10-26/electricity-tariffs/E-1R-OUTGOING-VAR-24-10-26-{dno_region}/standard-unit-rates/'
+  #  - id: 'iflux'
+  #    name: 'Intelligent Flux import/export'
+  #    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/INTELLI-FLUX-IMPORT-23-07-14/electricity-tariffs/E-1R-INTELLI-FLUX-IMPORT-23-07-14-{dno_region}/standard-unit-rates/'
+  #    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/INTELLI-FLUX-IMPORT-23-07-14/electricity-tariffs/E-1R-INTELLI-FLUX-IMPORT-23-07-14-{dno_region}/standard-unit-rates/'
+
+  # Alert feeds - customise to your country and the alert types, severity and keep value
+  #alerts:
+  #  url: "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-united-kingdom"
+  #  event: "(Amber|Yellow|Orange|Red).*(Wind|Snow|Fog|Rain|Thunderstorm|Avalanche|Frost|Heat|Coastal event|Flood|Forestfire|Ice|Low temperature|Storm|Tornado|Tsunami|Volcano|Wildfire)"
+  #  severity: "Moderate|Severe|Extreme"
+  #  certainty: "Possible|Likely|Expected"
+  #  keep: 40
+
+  # Watch list, a list of sensors to watch for changes and then update the plan if they change
+  # This is useful for things like the Octopus Intelligent Slot sensor so that the plan update as soon as you plugin in
+  # Only uncomment the items you actually have set up above in apps.yaml, of course you can add your own as well
+  # Note those using +[] are lists that are appended to this list, whereas {} items are single items only
+  watch_list:
+  - '{octopus_intelligent_slot}'
+  #  - '{octopus_ready_time}'
+  #  - '{octopus_charge_limit}'
+  #  - '{octopus_saving_session}' - sometimes it changes its mind on replans
+  #  - '{soc_percent}' - doesn't work
+  #  - 'sensor.duracell_battery_charge' - works but better without it because sometimes it changes its mind on replans
+  #  - '+[car_charging_planned]'
+  #  - '+[car_charging_soc]'
+  #  - '{car_charging_now}'
+
+#  Disable predheat but do the maths
+#  load_forecast:
+#  - predheat.heat_energy$external
+
+  predheat:
+    # Days forward
+    forecast_days: 1
+
+    # Set the frequency in minutes that predheat runs
+    # recommend something that divides by 60 (5, 10 or 15) or you won't trigger at the start of energy price slots
+    run_every: 5
+
+    # Days previous is the number of days back to find historical load data
+    # Recommended is 7 to capture day of the week but 1 can also be used
+    # if you have more history you could use 7 and 14 (in a list) but the standard data in HA only lasts 10 days
+    days_previous:
+    - 7
+
+    # Gas or heatpump mode ('gas' or 'pump')
+    mode: pump
+
+    # External temperature sensor
+    external_temperature: sensor.outside_average_smoothed
+
+    # Internal temperature sensor(s)
+    internal_temperature:
+    - sensor.lounge_average_smoothed
+
+    # Weather data, configure to your HA weather service
+    weather: weather.forecast_home
+    # or for Met Office:
+    # weather: weather.met_office_YOUR_LOCAL_FORECAST_TOWN
+
+    # Sensor with history that monitors the thermostat setting in the house
+    target_temperature: sensor.lounge_thermostat_over_valve_with_weather_compensation_target_temperature
+
+    # Thermostat Hysteresis turn on amount in degrees (default 0.5)
+    hysteresis: 0.5
+
+    # Thermostat Hysteresis turn off amount in degrees (default 0.1)
+    hysteresis_off: 0.5
+
+    # When true models a smart thermostat that turns the heating ahead of the target temperature so it reaches it just in time
+    smart_thermostat: false
+
+    # Past energy consumption of heating in KWh, scaled with heating_energy_scaling
+    heating_energy: sensor.altherma_heating_input_energy
+    heating_energy_scaling: 1
+
+    # Heating is turned on history
+    heating_active: binary_sensor.back_garden_heating_climatecontrol_heating_leaving_water_temperature_on
+
+    # House heat loss in watts per degrees temp difference
+    heat_loss_watts: 50 # 138 - from the heat loss report
+
+    # Static heat sources in the house (e.g. people/equipment)
+    heat_gain_static: 300 # (2 people @ 100W + 100W phantom load)
+
+    # House heat loss in degrees per hour per degree temp difference
+    heat_loss_degrees: 0.035 # guessed - makes the charts look about right
+    # measured 21.1 at 10pm on 15/9/26
+    # to 20.2 the next morning at 6am
+    # outside was 12.8 on average
+    # = 0.0143312101911
+
+    # Heating max output (of the radiators), in Watts at delta 50 (BTU / 3.41)
+    # https://www.bestheating.com/milano-kent-straight-chrome-heated-towel-rail-various-sizes-91119
+    # https://www.bestheating.com/milano-compact-type-11-single-panel-radiator-multi-sizes-available-74174
+    # https://www.bestheating.com/milano-compact-type-22-double-panel-radiator-multi-sizes-available-74176
+    # https://www.bestheating.com/milano-compact-type-21-double-panel-plus-radiator-multi-sizes-available-74175
+    heat_output: 12116
+
+    # Add up radiator volume + any pipework or expansion vessel
+    heat_volume: 150
+
+    # Heating max power in Watts
+    heat_max_power: 6000
+    heat_min_power: 2000
+
+    # Heating cop is the maximum efficiency and will be scaled down based on temperatures
+    # put 1.0 for condensing gas boilers, or around 4.0 for heat pumps
+    heat_cop: 4.0
+
+    # Current flow temperature setting
+    flow_temp: sensor.altherma_leaving_water_setpoint
+    flow_difference_target: 10
+    # volume_temp: sensor.radiator_volume_temperature
+    weather_compensation:
+      -20: 44.0
+      -1: 32.6
+      0: 32.0
+      #1: 32.0
+      #2: 32.0
+      #3: 32.0
+      #4: 32.0
+      #5: 32.0
+      #6: 32.0
+      7: 32.0
+      8: 33.0
+      9: 33.0
+      10: 34.0
+      #11: 34.0
+      #12: 34.0
+      #13: 34.0
+      #14: 34.0
+      #15: 34.0
+      #16: 34.0
+      #17: 34.0
+      #18: 34.0
+      #19: 34.0
+      20: 34.0
+
+    # Sets the conversion factors between the delta T50°C and other delta T values
+    #delta_correction:
+    #  75: 1.69
+    #  70: 1.55
+    #  65: 1.41
+    #  60: 1.27
+    #  55: 1.13
+    #  50: 1
+    #  45: 0.87
+    #  40: 0.75
+    #  35: 0.63
+    #  30: 0.51
+    #  25: 0.41
+    #  20: 0.3
+    #  15: 0.21
+    #  10: 0.12
+    #  5: 0.05
+    #  0: 0.00
+
+    # Sets the efficiency of a gas boiler at different input temperatures
+    #gas_efficiency:
+    #  0: 0.995
+    #  10: 0.995
+    #  20: 0.99
+    #  30: 0.98
+    #  40: 0.95
+    #  50: 0.90
+    #  60: 0.88
+    #  70: 0.87
+    #  80: 0.86
+    #  90: 0.85
+    #  100: 0.84
+
+    # Sets the efficiency of a heat pump in COP at different input temperatures
+    #heat_pump_efficiency:
+    #  -20: 2.10
+    #  -18: 2.15
+    #  -16: 2.2
+    #  -14: 2.25
+    #  -12: 2.3
+    #  -10: 2.4
+    #  -8: 2.5
+    #  -6: 2.6
+    #  -4: 2.7
+    #  -2: 2.8
+    #  0: 2.9
+    #  2: 3.1
+    #  4: 3.3
+    #  6: 3.6
+    #  8: 3.8
+    #  10: 3.9
+    #  12: 4.1
+    #  14: 4.3
+    #  16: 4.3
+    #  18: 4.3
+    #  20: 4.3
