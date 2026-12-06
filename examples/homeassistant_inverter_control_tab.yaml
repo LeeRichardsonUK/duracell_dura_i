@@ -1,0 +1,228 @@
+  - type: sections
+    title: Inverter Control
+    path: inverter-control
+    cards: []
+    sections:
+      - type: grid
+        cards:
+          - type: tile
+            entity: switch.duracell_dura_i_charge_by_grid
+            features:
+              - type: toggle
+            grid_options:
+              columns: 12
+              rows: 2
+        column_span: 2
+      - type: grid
+        cards:
+          - type: heading
+            icon: ''
+            heading: Schedule 1
+            heading_style: title
+          - type: tile
+            entity: select.duracell_dura_i_schedule_1_frequency
+            features:
+              - type: select-options
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: heading
+            icon: ''
+            grid_options:
+              rows: 2
+              columns: 15
+            heading_style: title
+          - type: tile
+            entity: time.duracell_dura_i_schedule_1_charge_start
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: time.duracell_dura_i_schedule_1_charge_end
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: number.duracell_dura_i_schedule_1_charge_end_soc
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: number.duracell_dura_i_schedule_1_charge_power
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: time.duracell_dura_i_schedule_1_discharge_start
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: time.duracell_dura_i_schedule_1_discharge_end
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: number.duracell_dura_i_schedule_1_discharge_end_soc
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: number.duracell_dura_i_schedule_1_discharge_power
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+        column_span: 3
+        background:
+          color: dark-grey
+          opacity: 50
+      - type: grid
+        cards:
+          - type: heading
+            icon: ''
+            heading: Schedule 2
+            heading_style: title
+          - type: tile
+            entity: select.duracell_dura_i_schedule_2_frequency
+            features:
+              - type: select-options
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: heading
+            icon: ''
+            grid_options:
+              rows: 2
+              columns: 15
+            heading_style: title
+          - type: tile
+            entity: time.duracell_dura_i_schedule_2_charge_start
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: time.duracell_dura_i_schedule_2_charge_end
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: number.duracell_dura_i_schedule_2_charge_end_soc
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: number.duracell_dura_i_schedule_2_charge_power
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: time.duracell_dura_i_schedule_2_discharge_start
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: time.duracell_dura_i_schedule_2_discharge_end
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: number.duracell_dura_i_schedule_2_discharge_end_soc
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: number.duracell_dura_i_schedule_2_discharge_power
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+        column_span: 3
+        background:
+          color: dark-grey
+          opacity: 50
+      - type: grid
+        cards:
+          - type: heading
+            icon: ''
+            heading: Schedule 3
+            heading_style: title
+          - type: tile
+            entity: select.duracell_dura_i_schedule_3_frequency
+            features:
+              - type: select-options
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: heading
+            icon: ''
+            grid_options:
+              rows: 2
+              columns: 15
+            heading_style: title
+          - type: tile
+            entity: time.duracell_dura_i_schedule_3_charge_start
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: time.duracell_dura_i_schedule_3_charge_end
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: number.duracell_dura_i_schedule_3_charge_end_soc
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: number.duracell_dura_i_schedule_3_charge_power
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: time.duracell_dura_i_schedule_3_discharge_start
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: time.duracell_dura_i_schedule_3_discharge_end
+            grid_options:
+              columns: 15
+              rows: 1
+          - type: tile
+            entity: number.duracell_dura_i_schedule_3_discharge_end_soc
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+          - type: tile
+            entity: number.duracell_dura_i_schedule_3_discharge_power
+            features:
+              - type: numeric-input
+            grid_options:
+              columns: 15
+              rows: 2
+        column_span: 3
+        background:
+          color: dark-grey
+          opacity: 50
