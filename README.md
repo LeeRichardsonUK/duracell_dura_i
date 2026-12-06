@@ -36,3 +36,10 @@ Open your HomeAssistant in a new tab and go to Settings->Devices and services->I
 * Sign - select the 'Payload' tab and copy the long string of characters from the 'sign' field.
 * GoodsID - much shorter string of characters above Sign.
 * MemberAutoID - another number above Sign.
+
+### Usage Examples
+There is a [Home Assistant Graph tab that allows modifying the inverter config](https://github.com/LeeRichardsonUK/duracell_dura_i/blob/main/examples/homeassistant_inverter_control_tab.yaml) available that looks as follows:
+<img width="1630" height="935" alt="image" src="https://github.com/user-attachments/assets/2f690d6a-f41d-4ab4-bc00-9ae08e97ce45" />
+You can scroll down to see Schedule 2 and 3.
+
+My [Predbat apps.yaml](https://github.com/LeeRichardsonUK/duracell_dura_i/blob/main/examples/PredBat_apps.yaml) to allow predbat to control my inverter.
