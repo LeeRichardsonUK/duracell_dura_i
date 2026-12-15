@@ -32,7 +32,7 @@ Log in to https://monitoring.duracellenergy.com/ and go to the 'Device > Chart' 
 
 ### Use the config flow
 Open your HomeAssistant in a new tab and go to Settings->Devices and services->Integrations. Press the '+ Add Integration' button and search for/select 'Duracell Dura-i'. You'll see the config flow and you should copy and paste the requested values from the DevTools tab:
-* Authorization Header Value - scroll down in the 'Headers' tab and copy across the long string of characters from the 'authorization' field.
+* Authorization Header Value - scroll down in the 'Headers' tab and copy across the long string of characters from the 'Authorization' field.
 * Sign - select the 'Payload' tab and copy the long string of characters from the 'sign' field.
 * GoodsID - much shorter string of characters above Sign.
 * MemberAutoID - another number above Sign.
