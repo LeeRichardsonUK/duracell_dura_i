@@ -32,6 +32,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .activity import async_log_for_entry
 from .api import DuracellApiClient, DuracellApiError
 from .const import (
     DOMAIN,
@@ -65,6 +66,7 @@ class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
         self._inflight: dict[str, str] = {}  # sent, waiting for the inverter
         self._first_pending_at: float | None = None
         self._flush_unsub: CALLBACK_TYPE | None = None
+        self.last_failed_batch: dict[str, str] = {}  # for error reporting
 
     # ----------------------------------------------------------------- reading
 
@@ -90,12 +92,18 @@ class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
     # ---------------------------------------------------------------- buffering
 
     @callback
-    def async_queue_write(self, values: dict[str, str], *, force: bool = False) -> None:
+    def async_queue_write(
+        self, values: dict[str, str], *, force: bool = False
+    ) -> dict[str, str]:
         """Buffer register changes; they are sent together after a short quiet period.
 
         Returns immediately. Values that already match what the inverter has
         (or is about to have) are dropped, like the web page which only sends
         changed fields - unless ``force`` is set.
+
+        Returns the registers from ``values`` that are now waiting to be sent
+        ({} if every one of them was already set), so callers can report what
+        will happen.
         """
         changed = False
         known = self.data or {}
@@ -123,6 +131,8 @@ class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
                 len(self._pending),
             )
             self.async_update_listeners()  # publish the optimistic values
+
+        return {r: v for r, v in values.items() if self._pending.get(r) == v}
 
     def _schedule_flush(self) -> None:
         now = time.monotonic()
@@ -152,6 +162,16 @@ class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
             _LOGGER.error(
                 "Buffered write to the inverter failed; the change was NOT applied: %s",
                 err,
+            )
+            # The calls that queued these changes have long since returned
+            # success, so this is the only place the user can learn it failed.
+            changes = ", ".join(f"{r}={v}" for r, v in sorted(self.last_failed_batch.items()))
+            async_log_for_entry(
+                self.hass,
+                self.config_entry,
+                f"write to the inverter FAILED, not applied ({changes}): {err}",
+                changed=True,
+                client=self.client,
             )
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Unexpected error writing buffered changes to the inverter")
@@ -216,6 +236,7 @@ class DuracellShadowCoordinator(DataUpdateCoordinator[dict[str, str]]):
                     self.async_set_updated_data(fresh)
                 else:
                     # Failed: drop the optimistic values so entities show reality.
+                    self.last_failed_batch = batch
                     self.async_update_listeners()
             return batch
 

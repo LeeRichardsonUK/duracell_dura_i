@@ -60,7 +60,7 @@
   "services": {
     "set_schedule_slot": {
       "name": "Set schedule slot",
-      "description": "Change any combination of fields in one charge/discharge schedule slot. Everything is sent to the inverter in a single call. Fields that already match the inverter's current settings are skipped. A charge whose end SOC is below the battery's current charge (a \"hold charge\") is ignored, because Duracell inverters hold the current level instead of discharging down to it. The response lists what was written and what was ignored.",
+      "description": "Change any combination of fields in one charge/discharge schedule slot. The call returns immediately: the changes are queued and sent to the inverter after a short delay, together with any other changes queued in that time (so a stop followed by a start becomes a single write). Fields that already match the inverter's current settings are skipped. A charge whose end SOC is below the battery's current charge (a \"hold charge\") is ignored, because Duracell inverters hold the current level instead of discharging down to it. The response lists what was queued and what was ignored.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -118,7 +118,7 @@
     },
     "write_registers": {
       "name": "Write registers",
-      "description": "Advanced: write raw register values in a single call, e.g. [2102: 5918, 2103: 1310]. Registers must already exist in the inverter's settings. Always sent, even if the value looks unchanged.",
+      "description": "Advanced: write raw register values in a single call, e.g. [2102: 5918, 2103: 1310]. Sent immediately (together with anything already queued) and the call waits until the inverter has applied it. Registers must already exist in the inverter's settings. Always sent, even if the value looks unchanged.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",

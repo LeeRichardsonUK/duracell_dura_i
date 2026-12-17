@@ -1,20 +1,27 @@
 """Services for the Duracell Dura-i integration.
 
-Both services merge their values with anything already buffered, send the lot
-as ONE call to the inverter and only return once the inverter has applied it
-(or raise an error if it did not).
-
 * duracell_dura_i.set_schedule_slot - friendly: one charge/discharge slot,
   any combination of fields, with times as HH:MM and the register encoding
   (and the "-1 register must be zero" rule) handled for you. Fields that
   already match the inverter are skipped. A "hold charge" (charge end SOC
   below the battery's current SOC) is ignored - see is_hold_charge().
-* duracell_dura_i.write_registers   - raw: {register: value} for anything else.
-  Always sent, even if the cached value looks identical.
 
-Every call is also recorded in Home Assistant's Activity pane (logbook) with
-its outcome - applied, already set, ignored hold charge, rejected or failed.
-How much is recorded is set by the "Activity" option (all / changes only / off).
+  The call only QUEUES its changes and returns at once. They are sent after
+  the same short delay used for entity changes, together with everything else
+  queued in that time, as ONE call to the inverter. So a stop followed by a
+  start (Predbat switching from discharge to charge) become a single write
+  instead of two full write cycles back to back; a register that one call
+  changes and the next changes back is not written at all.
+* duracell_dura_i.write_registers   - raw: {register: value} for anything else.
+  Sent immediately (merged with anything already queued), always, even if the
+  cached value looks identical, and only returns once the inverter has applied
+  it - or raises an error if it did not.
+
+Calls are also recorded in Home Assistant's Activity pane (logbook) with their
+outcome - queued, already set, ignored hold charge, rejected or failed. A queued
+batch that later fails to reach the inverter is recorded there too, since the
+call that queued it has already returned. How much is recorded is set by the
+"Activity" option (all / changes only / off).
 """
 from __future__ import annotations
 
@@ -28,17 +35,8 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, cal
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .activity import anchor_entity_id, async_log_activity
-from .const import (
-    ACTIVITY_ALL,
-    ACTIVITY_CHANGES,
-    ACTIVITY_OFF,
-    CHARGE_BY_GRID_REGISTER,
-    CONF_ACTIVITY_LOG_MODE,
-    DOMAIN,
-    POWER_MAX,
-    SCHEDULE_SLOTS,
-)
+from .activity import async_log_for_entry
+from .const import CHARGE_BY_GRID_REGISTER, DOMAIN, POWER_MAX, SCHEDULE_SLOTS
 from .shadow import DuracellShadowCoordinator
 from .util import encode_register_time
 
@@ -249,22 +247,15 @@ def _log_activity(
     *,
     changed: bool,
 ) -> None:
-    """Record a service call in the Activity pane, honouring the Activity option.
-
-    ``changed`` is True when something was written, or the call failed or was
-    rejected; False for calls that needed no change or were an ignored hold.
-    """
-    entry = entry_data.get("entry")
-    mode = entry.options.get(CONF_ACTIVITY_LOG_MODE, ACTIVITY_ALL) if entry else ACTIVITY_ALL
-    if mode == ACTIVITY_OFF or (mode == ACTIVITY_CHANGES and not changed):
-        return
-    entity_id = anchor_entity_id(hass)
-    # Visible in the API call log too (when that is on), to confirm entries are
-    # being created even if the Activity pane is filtered or not showing them.
-    entry_data["shadow"].client.log(
-        "Activity pane entry (attached to %s): %s", entity_id or "no entity", message
+    """Record a service call in the Activity pane, honouring the Activity option."""
+    async_log_for_entry(
+        hass,
+        entry_data.get("entry"),
+        message,
+        changed=changed,
+        context=call.context,
+        client=entry_data["shadow"].client,
     )
-    async_log_activity(hass, message, entity_id=entity_id, context=call.context)
 
 
 @callback
@@ -337,31 +328,31 @@ def async_register_services(hass: HomeAssistant) -> None:
                 )
 
             values = build_slot_registers(data)
-            # Desired-state semantics: fields that already match the inverter are
-            # skipped, so calling this every cycle with unchanged values does not
-            # trigger a needless write.
-            sent = await coordinator.async_write_now(values) if values else {}
+            # Queue, don't send, and return at once. The write happens after the
+            # same short delay entity changes use, together with everything else
+            # queued by then, so back-to-back calls (stop then start) become ONE
+            # write. Desired-state semantics: fields that already match the
+            # inverter are dropped, so repeating a call every cycle with
+            # unchanged values sends nothing.
+            queued = coordinator.async_queue_write(values) if values else {}
         except ServiceValidationError as err:
             _log_activity(hass, entry_data, call, f"{description} - rejected: {err}", changed=True)
             raise
-        except HomeAssistantError as err:
-            _log_activity(hass, entry_data, call, f"{description} - FAILED: {err}", changed=True)
-            raise
 
-        changed = any(register in sent for register in values)
+        changed = bool(queued)
         if ignored:
             outcome = (
                 f"hold charge ignored (end SOC {call.data[ATTR_CHARGE_END_SOC]}% is "
                 f"below the battery's {soc:g}%)"
             )
             if values:
-                outcome += "; other fields " + ("applied" if changed else "already set")
+                outcome += "; other fields " + ("queued" if changed else "already set")
         else:
-            outcome = "applied" if changed else "no change needed (already set)"
+            outcome = "queued" if changed else "no change needed (already set)"
         _log_activity(hass, entry_data, call, f"{description} - {outcome}", changed=changed)
 
         return {
-            "written_registers": values,
+            "queued_registers": queued,
             "ignored_fields": ignored,
             "battery_soc": soc,
             "changed": changed,
