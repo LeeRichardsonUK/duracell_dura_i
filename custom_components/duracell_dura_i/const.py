@@ -28,6 +28,10 @@ ACTIVITY_MODES = [ACTIVITY_ALL, ACTIVITY_CHANGES, ACTIVITY_OFF]
 # Telemetry poll interval. Deliberately fixed - not exposed in any UI.
 TELEMETRY_SCAN_INTERVAL = 60  # seconds
 
+# Precise energy totals (energy.py)
+MAX_SUB_INTERVAL = 300  # seconds: longest span integrated in one step; a longer gap is skipped
+ENERGY_SAVE_DELAY = 120  # seconds: how soon after a poll the running totals are written to disk
+
 REQUEST_TIMEOUT = 20  # seconds per HTTP call
 
 # InverterDetailInfoNewone lives under the Senergytec controller.

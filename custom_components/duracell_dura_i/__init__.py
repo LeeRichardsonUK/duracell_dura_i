@@ -27,6 +27,7 @@ from .const import (
     SHADOW_STATUS_TIMEOUT,
     TELEMETRY_SCAN_INTERVAL,
 )
+from .energy import PreciseEnergyTracker
 from .issues import async_record_failure, async_record_success, async_remove_issues
 from .services import async_register_services
 from .shadow import DuracellShadowCoordinator
@@ -49,7 +50,11 @@ class DuracellEnergyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches live telemetry once per scan interval (fixed at 60 seconds)."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, client: DuracellApiClient
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        client: DuracellApiClient,
+        energy: PreciseEnergyTracker,
     ) -> None:
         super().__init__(
             hass,
@@ -59,6 +64,7 @@ class DuracellEnergyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=TELEMETRY_SCAN_INTERVAL),
         )
         self.client = client
+        self.energy = energy
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
@@ -69,6 +75,12 @@ class DuracellEnergyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             async_record_failure(self.hass, self.config_entry, err)
             raise UpdateFailed(str(err)) from err
         async_record_success(self.hass, self.config_entry)
+        # Feed the precise energy totals. Never let a problem there cost us the
+        # telemetry itself.
+        try:
+            self.energy.async_update(data)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Updating the precise energy totals failed")
         return data
 
 
@@ -118,7 +130,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         member_id=entry.data[CONF_MEMBER_ID],
         log_mode=log_mode,
     )
-    data_coordinator = DuracellEnergyCoordinator(hass, entry, client)
+    energy = PreciseEnergyTracker(hass, entry.entry_id)
+    await energy.async_load()  # before the first refresh, so restored totals carry on
+    data_coordinator = DuracellEnergyCoordinator(hass, entry, client, energy)
     shadow_coordinator = DuracellShadowCoordinator(hass, entry, client)
 
     # Raises ConfigEntryNotReady (and retries) if telemetry can't be fetched.
@@ -191,8 +205,9 @@ def _describe_caller(skip: int = 2) -> str:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """The user deleted the integration: clear its repair messages."""
+    """The user deleted the integration: clear its repair messages and saved totals."""
     async_remove_issues(hass, entry)
+    await PreciseEnergyTracker(hass, entry.entry_id).async_remove()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -212,6 +227,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.warning(
                 "Buffered inverter changes could not be sent before unloading: %s", err
             )
+
+    # Keep the precise energy totals across the reload / shutdown.
+    if entry_data:
+        try:
+            await entry_data["data"].energy.async_save()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Could not save the precise energy totals: %s", err)
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:

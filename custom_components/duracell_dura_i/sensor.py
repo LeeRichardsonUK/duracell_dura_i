@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +28,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DuracellEnergyCoordinator
 from .const import DOMAIN
+from .energy import ENERGY_PAIRS, EnergyPair
 
 
 def _to_int(value: Any, default: int = 0) -> int:
@@ -254,9 +256,14 @@ async def async_setup_entry(
 ) -> None:
     """Set up Duracell Energy sensors from a config entry."""
     coordinator: DuracellEnergyCoordinator = hass.data[DOMAIN][entry.entry_id]["data"]
-    async_add_entities(
+    entities: list[SensorEntity] = [
         DuracellSensor(coordinator, entry, description) for description in SENSOR_TYPES
-    )
+    ]
+    # The 3 decimal place totals and their daily meters (see energy.py).
+    for pair in ENERGY_PAIRS:
+        entities.append(PreciseEnergySensor(coordinator, entry, pair, daily=False))
+        entities.append(PreciseEnergySensor(coordinator, entry, pair, daily=True))
+    async_add_entities(entities)
 
 
 class DuracellSensor(CoordinatorEntity[DuracellEnergyCoordinator], SensorEntity):
@@ -286,3 +293,47 @@ class DuracellSensor(CoordinatorEntity[DuracellEnergyCoordinator], SensorEntity)
             return self.entity_description.value_fn(self.coordinator.data)
         except (KeyError, IndexError, TypeError):
             return None
+
+
+class PreciseEnergySensor(CoordinatorEntity[DuracellEnergyCoordinator], SensorEntity):
+    """A 3 decimal place energy total, or the meter that restarts daily from it.
+
+    Built by integrating the power reading and calibrating to the device's own
+    whole-kWh total; the maths lives in energy.py.
+    """
+
+    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_suggested_display_precision = 3
+
+    def __init__(
+        self,
+        coordinator: DuracellEnergyCoordinator,
+        entry: ConfigEntry,
+        pair: EnergyPair,
+        *,
+        daily: bool,
+    ) -> None:
+        super().__init__(coordinator)
+        self._pair = pair
+        self._daily = daily
+        self._attr_name = pair.daily_name if daily else pair.total_name
+        self._attr_unique_id = f"duracell_precise_{pair.key}_{'daily' if daily else 'total'}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Duracell Dura-i",
+            manufacturer="Duracell Energy",
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        energy = self.coordinator.energy
+        value = energy.daily(self._pair.key) if self._daily else energy.total(self._pair.key)
+        return None if value is None else round(value, 3)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """The daily meters restart at local midnight; the running totals never do."""
+        return self.coordinator.energy.day_start(self._pair.key) if self._daily else None
