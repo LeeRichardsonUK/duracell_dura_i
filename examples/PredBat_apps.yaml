@@ -31,7 +31,7 @@ pred_bat:
   # Optional: Number of days of history to accumulate in the on-disk database (default: 90)
   load_ml_database_days: 365
   # Optional: Retrain once a day instead of every 2 hours
-  load_ml_retrain_interval_hours: 1  
+  load_ml_retrain_interval_hours: 2
 
   # Set to auto-match with a GivEnergy serial number, but you can override the serial or the sensor names
   # if it doesn't work or if you have more than one inverter you will need to list both
@@ -121,13 +121,13 @@ pred_bat:
   # For pv_today if you have multiple solar inverter inputs then you should include one entry for each inverter
   #
   load_today:
-  - sensor.duracell_load_energy_today
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_load_energy_today_precise)
   import_today:
-  - sensor.duracell_import_energy_today
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_import_energy_today_precise)
   export_today:
-  - sensor.duracell_export_energy_today
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_export_energy_today_precise)
   pv_today:
-  - sensor.duracell_solar_energy_today
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_solar_energy_today_precise)
 
   # Load forecast can be used to add to the historical load data (heat-pump)
   # To link to Predheat
@@ -177,21 +177,21 @@ pred_bat:
   # If not using REST then instead set the Control here (one for each inverter)
   # You should keep this section even when using REST as a fallback if it fails and for charge curve calculations
   charge_rate: # the rate to charge the battery at (set by predbat)
-  - input_number.duracell_charge_rate
+  - input_number.duracell_charge_rate # This is a dummy input that must be created in home assistant
   discharge_rate: # the rate to discharge the battery at (set by predbat)
-  - input_number.duracell_discharge_rate
+  - input_number.duracell_discharge_rate # This is a dummy input that must be created in home assistant
   battery_power:
-  - sensor.duracell_battery_output
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_battery_output)
   pv_power:
-  - sensor.duracell_solar_power
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_solar_power)
   load_power:
-  - sensor.duracell_load_power
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_load_power)
   grid_power:
-  - sensor.duracell_grid_power
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_grid_power)
   grid_power_invert:
   - true
   soc_percent:
-  - sensor.duracell_battery_charge
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_battery_charge)
 #  soc_kw:
 #    - sensor.givtcp_{geserial}_soc_kwh
 #    - sensor.givtcp2_{geserial2}_soc_kwh
@@ -209,15 +209,15 @@ pred_bat:
   battery_min_soc:
   - 15
   charge_start_time:
-  - input_datetime.duracell_charge_start_time
+  - input_datetime.duracell_charge_start_time # This is a dummy input that must be created in home assistant
 #  - time.back_garden_duracell_dura_i_schedule_2_charge_start
 #    - select.givtcp2_{geserial2}_charge_start_time_slot_1
   charge_end_time:
-  - input_datetime.duracell_charge_end_time
+  - input_datetime.duracell_charge_end_time # This is a dummy input that must be created in home assistant
 #  - time.back_garden_duracell_dura_i_schedule_2_charge_end
 #    - select.givtcp2_{geserial2}_charge_end_time_slot_1
   charge_limit:
-  - input_number.duracell_charge_limit
+  - input_number.duracell_charge_limit # This is a dummy input that must be created in home assistant
 #    - number.givtcp2_{geserial2}_target_soc
 #  charge_limit_enable:
 #    - switch.givtcp_{geserial}_enable_charge_target
@@ -229,10 +229,10 @@ pred_bat:
 #    - switch.givtcp_{geserial}_enable_discharge_schedule
 #    - switch.givtcp2_{geserial2}_enable_discharge_schedule
   discharge_start_time:
-  - input_datetime.duracell_discharge_start_time
+  - input_datetime.duracell_discharge_start_time # This is a dummy input that must be created in home assistant
 #    - select.givtcp2_{geserial2}_discharge_start_time_slot_1
   discharge_end_time:
-  - input_datetime.duracell_discharge_end_time
+  - input_datetime.duracell_discharge_end_time # This is a dummy input that must be created in home assistant
 #    - select.givtcp2_{geserial2}_discharge_end_time_slot_1
 # predbat doesn't support the seperate charge and discharge rates on the duracell inverter and the inverter starts importing from
 # the grid when discharge target soc is reached (which is worse than not having a target) 
@@ -261,11 +261,11 @@ pred_bat:
   # Battery temperature sensor per inverter, used outside REST mode to get current temperature
   #
   battery_temperature:
-  - sensor.duracell_bms_temperature
+  - re:(sensor.([0-9a-z_]+_|)duracell_dura_i_bms_temperature)
 
   # Battery temperature history, only one for modelling, used to predict future temperature
   #
-  battery_temperature_history: sensor.duracell_bms_temperature
+  battery_temperature_history: re:(sensor.([0-9a-z_]+_|)duracell_dura_i_bms_temperature)
 
   # Battery temperature charge adjustment curve
   # Specific in C which is a multiple of the battery capacity
@@ -326,19 +326,6 @@ pred_bat:
     94: 0.33
     93: 0.33
     92: 0.66
-  # battery_charge_power_curve:
-  #  89 : 0.66
-  #  90 : 0.68
-  #  91 : 0.68
-  #  92 : 0.62
-  #  93 : 0.62
-  #  94 : 0.62
-  #  95 : 0.62
-  #  96 : 0.39
-  #  97 : 0.39
-  #  98 : 0.39
-  #  99 : 0.05
-  #  100 : 0.05
   battery_discharge_power_curve:
     21: 1.0
 
@@ -348,7 +335,7 @@ pred_bat:
   inverter_clock_skew_start: 0
   inverter_clock_skew_end: 0
   inverter_clock_skew_discharge_start: 0
-  inverter_clock_skew_discharge_end: 0
+  inverter_clock_skew_discharge_end: -1
 
   # Clock skew adjusts the Appdaemon time
   # This is the time that Predbat takes actions like starting discharge/charging
@@ -408,7 +395,7 @@ pred_bat:
   # Automatically set to detect Wallbox and Zappi, if it doesn't match manually enter your sensor name
   # Also adjust car_charging_energy_scale if it's not in kwH to fix the units
   car_charging_energy:
-  - 'sensor.drive_hypervolt_216454919758538711_hypervolt_today_energy'
+  - re:(sensor.([0-9a-z_]+_|)hypervolt(_[0-9a-z_]+|)_hypervolt_today_energy)
   # This should be uncommented when using predheat. It stops loadML learning about heating though so it's an either or
   # - 'sensor.altherma_heating_today_input_energy'
   car_charging_planned:
@@ -427,8 +414,15 @@ pred_bat:
     - 'number.tessie_charge_limit'
   car_charging_soc:
     - 'sensor.tessie_battery_level'
+  # Current charger power in W, kW or another convertible power unit.
+  car_charging_power:
+    - sensor.hypervolt_ev_power
+  # Charger connection state, such as unplugged, connected or charging.
+  car_charging_status:
+    - sensor.drive_hypervolt_status
+  # Daily incrementing charger energy in kWh.
 
-# car_charging_planned is set to a sensor which when positive indicates the car will charged in the upcoming low rate slots
+  # car_charging_planned is set to a sensor which when positive indicates the car will charged in the upcoming low rate slots
   # This should not be needed if you use Intelligent Octopus slots which will take priority if enabled
   # The list of possible values is in car_charging_planned_response
   # Auto matches Zappi and Wallbox, or change it for your own
@@ -506,7 +500,7 @@ pred_bat:
   #octopus_slot_low_rate: False
 
   # Carbon Intensity data direct from National grid
-  carbon_postcode: 'PH33 6XL'
+  carbon_postcode: !secret postcode
   carbon_automatic: true
 
   # Or using Home Assistant sensor
@@ -524,7 +518,7 @@ pred_bat:
 
   # Octopus free session points to the free session Sensor in the Octopus plugin
   # Note: You must enable this event sensor in the Octopus Integration in Home Assistant for it to work
-  octopus_free_session: 'event.octopus_energy_a_d36a7666_octoplus_power_up_events'
+  octopus_free_session: 're:(event.octopus_energy([0-9a-z_]+|)_power_up_events)'
 
   # Alternative scraper from Octopus web site if the above is not working
   # octopus_free_url: 'http://octopus.energy/free-electricity'
@@ -721,7 +715,17 @@ pred_bat:
   #    name: 'Intelligent Flux import/export'
   #    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/INTELLI-FLUX-IMPORT-23-07-14/electricity-tariffs/E-1R-INTELLI-FLUX-IMPORT-23-07-14-{dno_region}/standard-unit-rates/'
   #    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/INTELLI-FLUX-IMPORT-23-07-14/electricity-tariffs/E-1R-INTELLI-FLUX-IMPORT-23-07-14-{dno_region}/standard-unit-rates/'
+  - id: 'flexible_fixed'
+    name: 'Flexible import/Fixed export'
+    rates_import_octopus_url: 'https://api.oegb-kraken.energy/v1/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-{dno_region}/standard-unit-rates/'
+    rates_export_octopus_url: 'https://api.oegb-kraken.energy/v1/products/OUTGOING-VAR-24-10-26/electricity-tariffs/E-1R-OUTGOING-VAR-24-10-26-{dno_region}/standard-unit-rates/'
 
+  # Get predicted rates ahead of octopus release
+  futurerate_url: 'https://dataportal-api.nordpoolgroup.com/api/DayAheadPrices?date=DATE&market=N2EX_DayAhead&deliveryArea=UK&currency=GBP'
+  futurerate_adjust_auto: true
+  futurerate_peak_start: "16:00:00"
+  futurerate_peak_end: "19:00:00"
+  
   # Alert feeds - customise to your country and the alert types, severity and keep value
   #alerts:
   #  url: "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-united-kingdom"
@@ -744,11 +748,21 @@ pred_bat:
   #  - '+[car_charging_planned]'
   #  - '+[car_charging_soc]'
   #  - '{car_charging_now}'
+  
+  # Optional current electrical power draw and operating mode.
+  ashp_power: sensor.oven_and_heat_pump_meter_power_b
+  ashp_status: sensor.indoor_operation_mode
+
+  # Optional indoor temperature in °C.
+  internal_temperature: sensor.lounge_average_smoothed
+
+  # Optional daily heat-pump electricity use in kWh.
+  heat_energy: sensor.meter_cupboard_oven_and_heat_pump_meter_heat_pump_today_energy
 
 #  Disable predheat but do the maths
 #  load_forecast:
 #  - predheat.heat_energy$external
-
+  
   predheat:
     # Days forward
     forecast_days: 1
