@@ -43,3 +43,5 @@ There is a [Home Assistant Graph tab that allows modifying the inverter config](
 You can scroll down to see Schedule 2 and 3.
 
 My [Predbat apps.yaml](https://github.com/LeeRichardsonUK/duracell_dura_i/blob/main/examples/PredBat_apps.yaml) to allow predbat to control my inverter.
+
+My [Predbat config.json](https://github.com/LeeRichardsonUK/duracell_dura_i/blob/main/examples/PredBat_config.json).
