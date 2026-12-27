@@ -45,3 +45,14 @@ You can scroll down to see Schedule 2 and 3.
 My [Predbat apps.yaml](https://github.com/LeeRichardsonUK/duracell_dura_i/blob/main/examples/PredBat_apps.yaml) to allow predbat to control my inverter.
 
 My [Predbat config.json](https://github.com/LeeRichardsonUK/duracell_dura_i/blob/main/examples/PredBat_config.json).
+
+### Special Features
+* Buffers writes to the inverter to send as many registers as possible in a single call. This speeds up register changes.
+* The Duracell Inverter contains various energy counters that count in integer kWh. This reduces the accuracy of Predbat plans so the driver includes _precise versions of these counters. These are calibrated to be the same as the inverter counters when the inverter counters change and integrated from power measurements in between. This gives the long-term accuracy of the inverter counters combined with the precision of an integrated counter.
+
+### Drawbacks
+* The Duracell website only updates the counters every 5-minutes so updates are not very frequent.
+* This is a cloud polling driver so it stops working if the internet connection or servers go down.
+
+### Alternatives
+* [Skyline integration using a Waveshare RS485 to Ethernet adapter](https://github.com/iPeel/HA-Skyline)
