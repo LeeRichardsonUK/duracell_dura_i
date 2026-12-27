@@ -1,6 +1,7 @@
 """Sensor platform for Duracell Dura-i."""
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from datetime import datetime
 from dataclasses import dataclass
@@ -31,12 +32,40 @@ from .const import DOMAIN
 from .energy import ENERGY_PAIRS, EnergyPair
 
 
-def _to_int(value: Any, default: int = 0) -> int:
-    """Mimic the Jinja `| int(0)` filter used in the original REST sensors."""
+def _reading(value: Any) -> Any:
+    """A usable sensor value, or None when the inverter isn't providing one.
+
+    While the inverter has nothing to report (for example right around midnight) the
+    service sends "-" for the live readings. Home Assistant raises an error if a
+    numeric sensor is given text like that, so such values are reported as unknown
+    instead. Real numbers, including numeric strings such as "52.0", pass through
+    unchanged.
+    """
+    if value is None or isinstance(value, bool):
+        return None
     try:
-        return int(value)
+        number = float(value)
     except (TypeError, ValueError):
-        return default
+        return None
+    return value if math.isfinite(number) else None
+
+
+def _int_or_none(value: Any) -> int | None:
+    """A whole number from a reading, or None if there isn't one."""
+    reading = _reading(value)
+    return None if reading is None else int(round(float(reading)))
+
+
+def _battery_output(data: dict) -> int | None:
+    """Net battery output in W: discharge minus charge, unknown if either is missing."""
+    discharge, charge = _int_or_none(data.get("fromPbat")), _int_or_none(data.get("toPbat"))
+    return None if discharge is None or charge is None else discharge - charge
+
+
+def _wifi_dbm(data: dict) -> int | None:
+    """The portal reports signal strength without its minus sign."""
+    strength = _int_or_none(data.get("WifiStrength"))
+    return None if strength is None else -strength
 
 
 def _get(path: str) -> Callable[[dict], Any]:
@@ -70,7 +99,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: _to_int(d.get("TotalDCpower")),
+        value_fn=lambda d: _int_or_none(d.get("TotalDCpower")),
     ),
     DuracellSensorEntityDescription(
         key="battery_output_power",
@@ -78,7 +107,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: _to_int(d.get("fromPbat")) - _to_int(d.get("toPbat")),
+        value_fn=_battery_output,
     ),
     DuracellSensorEntityDescription(
         key="battery_charge_power",
@@ -86,7 +115,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: _to_int(d.get("toPbat")),
+        value_fn=lambda d: _int_or_none(d.get("toPbat")),
     ),
     DuracellSensorEntityDescription(
         key="battery_discharge_power",
@@ -94,7 +123,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: _to_int(d.get("fromPbat")),
+        value_fn=lambda d: _int_or_none(d.get("fromPbat")),
     ),
     DuracellSensorEntityDescription(
         key="battery_charge",
@@ -246,7 +275,7 @@ SENSOR_TYPES: tuple[DuracellSensorEntityDescription, ...] = (
         native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS,
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: _to_int(d.get("WifiStrength")) * -1,
+        value_fn=_wifi_dbm,
     ),
 )
 
@@ -290,8 +319,8 @@ class DuracellSensor(CoordinatorEntity[DuracellEnergyCoordinator], SensorEntity)
     @property
     def native_value(self) -> Any:
         try:
-            return self.entity_description.value_fn(self.coordinator.data)
-        except (KeyError, IndexError, TypeError):
+            return _reading(self.entity_description.value_fn(self.coordinator.data))
+        except (KeyError, IndexError, TypeError, AttributeError):
             return None
 
 

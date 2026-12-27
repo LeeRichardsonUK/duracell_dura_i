@@ -239,9 +239,10 @@ async def main():
         async def __aenter__(s): return s
         async def __aexit__(s, *a): return False
     class Net:
-        ok = True
+        ok, reply = True, None
         def post(s, url, headers=None, json=None):
-            if url.endswith("InverterDetailInfoNewone"): return Resp(200, __import__("json").dumps(real)) if s.ok else Resp(500, "boom")
+            if url.endswith("InverterDetailInfoNewone"):
+                return Resp(200, __import__("json").dumps(s.reply if s.reply is not None else real)) if s.ok else Resp(500, "boom")
             if url.endswith("/getDeviceShadow"): return Resp(200, '[{"2102":"5918"}]')
             return Resp(200, '{"status":true}')
     class Entry:
@@ -282,6 +283,59 @@ async def main():
     NOW["t"] += datetime.timedelta(seconds=60); await coord.async_refresh()
     check("a bug in the energy maths can never cost us the telemetry", coord.last_update_success is True and coord.data["ETotal"] == "5527")
     del coord.energy.async_update
+
+
+    # ---------------------------------------------------------------- "-" readings (seen live at 00:00:57)
+    dash = {"data": {"Pac": ["-"], "Vac": ["-"], "Iac": ["-"], "Fac": ["-"], "Pdc": ["-", "-"], "Vdc": ["-", "-"], "Idc": ["-", "-"]},
+            "type": "4", "Operatingmode": 0, "Operatingstatus": "0", "Tntc": "-", "TotalDCpower": 0, "EToday": "-", "ETotal": "5527",
+            "gridCurrpac": ["-"], "ETDay": "-", "EFDay": "-", "ETTotal": "2579.00", "EFTotal": "9010.00", "loadVac": ["-"],
+            "loadCurrpac": ["-"], "ELDay": "-", "ELTotal": "10368.00", "volt": "-", "cur": "-", "fromPbat": "-", "toPbat": "-",
+            "SOC": "-", "SOH": "99", "BMS_temp": "-", "Etotal_batChrg": "5875", "Etotal_batDischrg": "5094", "WifiStrength": 42,
+            "ESP32Version": {"Version": "026200-10_012002", "SN": "x", "Status": "Online"}}
+
+    def ha_accepts(value):
+        """What Home Assistant's SensorEntity.state does with a numeric sensor's value."""
+        if isinstance(value, str):
+            try: int(value)
+            except ValueError: float(value)       # raises ValueError for text such as "-", exactly like the traceback
+        return True
+    try: ha_accepts("-"); strict = False
+    except ValueError: strict = True
+    check("(the stand-in for HA's numeric check rejects '-', like the real error)", strict and ha_accepts("52.0") and ha_accepts(None))
+
+    net.reply = dash; coord.energy_before = coord.energy.total("load")
+    NOW["t"] += datetime.timedelta(seconds=60); await coord.async_refresh()
+    check("a reply full of '-' is a successful poll, not a failure", coord.last_update_success is True and coord.data["SOC"] == "-")
+    bad = []
+    for e in added:
+        try: ha_accepts(e.native_value)
+        except ValueError: bad.append(e.entity_description.key if hasattr(e, "entity_description") else e._attr_unique_id)
+    check("NO sensor hands Home Assistant a non-numeric value (the reported error)", bad == [])
+    v = {e.entity_description.key: e.native_value for e in added if hasattr(e, "entity_description")}
+    check("unreported readings are unknown: SOC, grid, load, battery power, temperatures, voltages",
+          all(v[k] is None for k in ("battery_charge", "grid_power", "load_power", "battery_output_power", "battery_charge_power",
+                                     "battery_discharge_power", "bms_temperature", "inverter_temperature", "panel_voltage", "load_voltage")))
+    check("readings that ARE present still come through (numeric strings untouched)",
+          v["solar_power"] == 0 and v["wifi_strength"] == -42 and v["battery_health"] == "99" and v["total_solar_energy"] == "5527")
+    check("daily device counters sent as '-' are unknown too", v["today_solar_energy"] is None and v["today_import_energy"] is None)
+    precise_vals = [e.native_value for e in added if isinstance(e, sensor.PreciseEnergySensor)]
+    check("precise energy sensors keep giving numbers through it", all(isinstance(x, float) for x in precise_vals))
+    check("...and a '-' power reading does not add energy (no bridging)", coord.energy.total("load") == coord.energy_before)
+
+    svc = importlib.import_module("custom_components.duracell_dura_i.services")
+    check("hold-charge logic treats a '-' battery level as unknown (fails open)",
+          svc._current_soc(types.SimpleNamespace(data=dash)) is None and not svc.is_hold_charge({"charge_end_soc": 10}, None))
+
+    # NaN/inf are not readings either; numbers and numeric strings are
+    check("_reading: text, empty, NaN, inf, bool, None -> None",
+          all(sensor._reading(x) is None for x in ("-", "", "n/a", "nan", "inf", float("nan"), True, None, [1])))
+    check("_reading: numbers and numeric strings pass through unchanged",
+          sensor._reading("52.0") == "52.0" and sensor._reading(0) == 0 and sensor._reading("-3.5") == "-3.5" and sensor._reading(7.25) == 7.25)
+    normal = dict(real, SOC="71", WifiStrength=31, SOH="99", BMS_temp="14")
+    net.reply = normal; NOW["t"] += datetime.timedelta(seconds=60); await coord.async_refresh()
+    v2 = {e.entity_description.key: e.native_value for e in added if hasattr(e, "entity_description")}
+    check("normal readings return the moment the service sends them again", v2["battery_charge"] == "71" and v2["wifi_strength"] == -31 and v2["bms_temperature"] == "14")
+    net.reply = None
 
     check("unload saves the totals", await integ.async_unload_entry(hass, entry) is True and "duracell_dura_i.energy_E1" in Store.DATA)
     saved_total = Store.DATA["duracell_dura_i.energy_E1"]["pairs"]["solar"]["value"]
